@@ -652,6 +652,40 @@ function SaharaController.Init()
 		barFill.Size = UDim2.fromScale(math.clamp(pct / 100, 0, 1), 1)
 	end)
 
+	remotes.SandSlideVFX.OnClientEvent:Connect(function(fromPos: Vector3, _toPos: Vector3)
+		if not inSahara then
+			return
+		end
+		local anchor = Instance.new("Part")
+		anchor.Size = Vector3.new(1, 1, 1)
+		anchor.Position = fromPos
+		anchor.Anchored = true
+		anchor.CanCollide = false
+		anchor.CanQuery = false
+		anchor.Transparency = 1
+		anchor.Parent = Workspace
+
+		local puff = Instance.new("ParticleEmitter")
+		puff.Color = ColorSequence.new(Color3.fromRGB(235, 200, 118))
+		puff.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.7),
+			NumberSequenceKeypoint.new(1, 0),
+		})
+		puff.Lifetime = NumberRange.new(0.3, 0.55)
+		puff.Speed = NumberRange.new(4, 9)
+		puff.Acceleration = Vector3.new(0, -28, 0)
+		puff.SpreadAngle = Vector2.new(35, 35)
+		puff.Enabled = false
+		puff.Parent = anchor
+		puff:Emit(6)
+
+		task.delay(0.7, function()
+			if anchor.Parent then
+				anchor:Destroy()
+			end
+		end)
+	end)
+
 	-- Frame loop: update Sand HP Bar hover + hold-to-dig + auto-close shop when walking away
 	RunService.RenderStepped:Connect(function()
 		if not inSahara then
