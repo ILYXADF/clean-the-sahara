@@ -49,17 +49,22 @@ function SaharaController.Init()
 		maxRelicSlots = 1,
 		effectiveMaxCarry = 1,
 		effectiveScoopPower = 1,
+		effectiveCooldown = 0.55,
+		glassSellBonus = 1,
+		equippedToolId = "bare_hands",
+		toolLevels = { bare_hands = 1 } :: { [string]: number },
 		toolName = "Bare Hands",
 		containerName = "Bare Hands",
 		totalGrains = 0,
 		upgrades = {
-			GrainsPerScoop = 1,
 			MaxCarry = 1,
+			WalkSpeed = 1,
+			ScoopCooldown = 1,
+			GlassValue = 1,
+			GlassSellBonus = 1,
 			FurnaceSpeed = 1,
 			FurnaceTier = 1,
-			GlassValue = 1,
 			ScoopRadius = 1,
-			ScoopCooldown = 1,
 			WaterCanteen = 1,
 		},
 	}
@@ -780,7 +785,7 @@ function SaharaController.Init()
 	tabLayout.Parent = tabBar
 
 	local upgradesTabBtn = Instance.new("TextButton")
-	upgradesTabBtn.Size = UDim2.new(0.333, -5, 1, 0)
+	upgradesTabBtn.Size = UDim2.new(0.25, -6, 1, 0)
 	upgradesTabBtn.BackgroundColor3 = Color3.fromRGB(245, 198, 92)
 	upgradesTabBtn.Font = Enum.Font.GothamBlack
 	upgradesTabBtn.Text = "UPGRADES"
@@ -792,11 +797,24 @@ function SaharaController.Init()
 	upTabCorner.CornerRadius = UDim.new(0, 8)
 	upTabCorner.Parent = upgradesTabBtn
 
+	local toolsTabBtn = Instance.new("TextButton")
+	toolsTabBtn.Size = UDim2.new(0.25, -6, 1, 0)
+	toolsTabBtn.BackgroundColor3 = Color3.fromRGB(58, 52, 46)
+	toolsTabBtn.Font = Enum.Font.GothamBlack
+	toolsTabBtn.Text = "TOOLS"
+	toolsTabBtn.TextColor3 = Color3.new(1, 1, 1)
+	toolsTabBtn.TextScaled = true
+	toolsTabBtn.ZIndex = 12
+	toolsTabBtn.Parent = tabBar
+	local tlTabCorner = Instance.new("UICorner")
+	tlTabCorner.CornerRadius = UDim.new(0, 8)
+	tlTabCorner.Parent = toolsTabBtn
+
 	local storeTabBtn = Instance.new("TextButton")
-	storeTabBtn.Size = UDim2.new(0.333, -5, 1, 0)
+	storeTabBtn.Size = UDim2.new(0.25, -6, 1, 0)
 	storeTabBtn.BackgroundColor3 = Color3.fromRGB(58, 52, 46)
 	storeTabBtn.Font = Enum.Font.GothamBlack
-	storeTabBtn.Text = "ROBUX STORE"
+	storeTabBtn.Text = "STORE (R$)"
 	storeTabBtn.TextColor3 = Color3.new(1, 1, 1)
 	storeTabBtn.TextScaled = true
 	storeTabBtn.ZIndex = 12
@@ -806,7 +824,7 @@ function SaharaController.Init()
 	stTabCorner.Parent = storeTabBtn
 
 	local prestigeTabBtn = Instance.new("TextButton")
-	prestigeTabBtn.Size = UDim2.new(0.333, -5, 1, 0)
+	prestigeTabBtn.Size = UDim2.new(0.25, -6, 1, 0)
 	prestigeTabBtn.BackgroundColor3 = Color3.fromRGB(58, 52, 46)
 	prestigeTabBtn.Font = Enum.Font.GothamBlack
 	prestigeTabBtn.Text = "PRESTIGE"
@@ -817,6 +835,100 @@ function SaharaController.Init()
 	local prTabCorner = Instance.new("UICorner")
 	prTabCorner.CornerRadius = UDim.new(0, 8)
 	prTabCorner.Parent = prestigeTabBtn
+
+	local toolsScrollFrame = Instance.new("ScrollingFrame")
+	toolsScrollFrame.Name = "ToolsScrollFrame"
+	toolsScrollFrame.Size = UDim2.new(1, -24, 1, -124)
+	toolsScrollFrame.Position = UDim2.fromOffset(12, 112)
+	toolsScrollFrame.BackgroundTransparency = 1
+	toolsScrollFrame.BorderSizePixel = 0
+	toolsScrollFrame.ScrollBarThickness = 6
+	toolsScrollFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
+	toolsScrollFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	toolsScrollFrame.Visible = false
+	toolsScrollFrame.ZIndex = 11
+	toolsScrollFrame.Parent = shopModal
+
+	local toolsListLayout = Instance.new("UIListLayout")
+	toolsListLayout.Padding = UDim.new(0, 8)
+	toolsListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	toolsListLayout.Parent = toolsScrollFrame
+
+	local toolRowRefs: { [string]: { title: TextLabel, info: TextLabel, equipBtn: TextButton, upgBtn: TextButton } } = {}
+	for idx, tool in ipairs(UpgradeConfig.TOOLS) do
+		local row = Instance.new("Frame")
+		row.LayoutOrder = idx
+		row.Size = UDim2.new(1, -10, 0, 74)
+		row.BackgroundColor3 = Color3.fromRGB(38, 32, 26)
+		row.ZIndex = 11
+		row.Parent = toolsScrollFrame
+		local rowCorner = Instance.new("UICorner")
+		rowCorner.CornerRadius = UDim.new(0, 10)
+		rowCorner.Parent = row
+
+		local rowTitle = Instance.new("TextLabel")
+		rowTitle.Size = UDim2.new(0.56, -12, 0, 26)
+		rowTitle.Position = UDim2.fromOffset(12, 8)
+		rowTitle.BackgroundTransparency = 1
+		rowTitle.Font = Enum.Font.GothamBlack
+		rowTitle.Text = tool.name
+		rowTitle.TextColor3 = Color3.fromRGB(255, 232, 165)
+		rowTitle.TextXAlignment = Enum.TextXAlignment.Left
+		rowTitle.TextScaled = true
+		rowTitle.ZIndex = 12
+		rowTitle.Parent = row
+
+		local rowInfo = Instance.new("TextLabel")
+		rowInfo.Size = UDim2.new(0.56, -12, 0, 30)
+		rowInfo.Position = UDim2.fromOffset(12, 36)
+		rowInfo.BackgroundTransparency = 1
+		rowInfo.Font = Enum.Font.GothamMedium
+		rowInfo.Text = ""
+		rowInfo.TextColor3 = Color3.fromRGB(224, 224, 224)
+		rowInfo.TextXAlignment = Enum.TextXAlignment.Left
+		rowInfo.TextScaled = true
+		rowInfo.ZIndex = 12
+		rowInfo.Parent = row
+
+		local equipBtn = Instance.new("TextButton")
+		equipBtn.Size = UDim2.new(0.20, -6, 0, 46)
+		equipBtn.Position = UDim2.new(0.57, 0, 0.5, -23)
+		equipBtn.BackgroundColor3 = Color3.fromRGB(78, 180, 210)
+		equipBtn.Font = Enum.Font.GothamBlack
+		equipBtn.Text = "EQUIP"
+		equipBtn.TextColor3 = Color3.fromRGB(16, 24, 28)
+		equipBtn.TextScaled = true
+		equipBtn.ZIndex = 12
+		equipBtn.Parent = row
+		local eqCorner = Instance.new("UICorner")
+		eqCorner.CornerRadius = UDim.new(0, 8)
+		eqCorner.Parent = equipBtn
+
+		local upgBtn = Instance.new("TextButton")
+		upgBtn.Size = UDim2.new(0.22, -8, 0, 46)
+		upgBtn.Position = UDim2.new(0.78, 0, 0.5, -23)
+		upgBtn.BackgroundColor3 = Color3.fromRGB(56, 214, 130)
+		upgBtn.Font = Enum.Font.GothamBlack
+		upgBtn.Text = "BUY"
+		upgBtn.TextColor3 = Color3.fromRGB(16, 26, 18)
+		upgBtn.TextScaled = true
+		upgBtn.ZIndex = 12
+		upgBtn.Parent = row
+		local upgCorner = Instance.new("UICorner")
+		upgCorner.CornerRadius = UDim.new(0, 8)
+		upgCorner.Parent = upgBtn
+
+		equipBtn.Activated:Connect(function()
+			playSfx("rbxassetid://12221967", 0.3, 1.0)
+			remotes.EquipTool:FireServer(tool.id)
+		end)
+		upgBtn.Activated:Connect(function()
+			playSfx("rbxassetid://12221967", 0.35, 1.1)
+			remotes.BuyOrUpgradeTool:FireServer(tool.id)
+		end)
+
+		toolRowRefs[tool.id] = { title = rowTitle, info = rowInfo, equipBtn = equipBtn, upgBtn = upgBtn }
+	end
 
 	local storeScrollFrame = Instance.new("ScrollingFrame")
 	storeScrollFrame.Name = "StoreScrollFrame"
@@ -1277,14 +1389,18 @@ function SaharaController.Init()
 
 	local function setShopTab(tabName: string)
 		local isUpgrades = (tabName == "upgrades")
+		local isTools = (tabName == "tools")
 		local isStore = (tabName == "store")
 		local isPrestige = (tabName == "prestige")
 		scrollFrame.Visible = isUpgrades
+		toolsScrollFrame.Visible = isTools
 		storeScrollFrame.Visible = isStore
 		prestigeFrame.Visible = isPrestige
 
 		upgradesTabBtn.BackgroundColor3 = if isUpgrades then Color3.fromRGB(245, 198, 92) else Color3.fromRGB(58, 52, 46)
 		upgradesTabBtn.TextColor3 = if isUpgrades then Color3.fromRGB(26, 22, 18) else Color3.new(1, 1, 1)
+		toolsTabBtn.BackgroundColor3 = if isTools then Color3.fromRGB(115, 220, 255) else Color3.fromRGB(58, 52, 46)
+		toolsTabBtn.TextColor3 = if isTools then Color3.fromRGB(18, 24, 28) else Color3.new(1, 1, 1)
 		storeTabBtn.BackgroundColor3 = if isStore then Color3.fromRGB(56, 214, 130) else Color3.fromRGB(58, 52, 46)
 		storeTabBtn.TextColor3 = if isStore then Color3.fromRGB(16, 26, 18) else Color3.new(1, 1, 1)
 		prestigeTabBtn.BackgroundColor3 = if isPrestige then Color3.fromRGB(240, 140, 48) else Color3.fromRGB(58, 52, 46)
@@ -1292,7 +1408,7 @@ function SaharaController.Init()
 	end
 
 	local function refreshShopUI()
-		shopCoins.Text = string.format("Coins: %d | Smelt: %dx | Cash: %.1fx", playerStats.coins, playerStats.robuxSmeltMult, playerStats.coinMult)
+		shopCoins.Text = string.format("Coins: %d | Smelt: %dx | Glass Sell: %.2fx", playerStats.coins, playerStats.robuxSmeltMult, playerStats.coinMult * playerStats.glassSellBonus)
 		local pCost = SaharaConfig.GetPrestigeCost(playerStats.prestige)
 		local curMult = 1 + playerStats.prestige * SaharaConfig.PRESTIGE_BONUS_PER_LEVEL
 		local nextMult = 1 + (playerStats.prestige + 1) * SaharaConfig.PRESTIGE_BONUS_PER_LEVEL
@@ -1361,6 +1477,43 @@ function SaharaController.Init()
 				refs.btn.Text = "MAXED"
 				refs.btn.Active = false
 				refs.btn.BackgroundColor3 = Color3.fromRGB(92, 86, 78)
+			end
+		end
+		for _, tool in ipairs(UpgradeConfig.TOOLS) do
+			local ref = toolRowRefs[tool.id]
+			if ref then
+				local lvl = playerStats.toolLevels[tool.id] or 0
+				local isOwned = lvl >= 1
+				local isEq = playerStats.equippedToolId == tool.id
+				local cost = UpgradeConfig.GetToolUpgradeCost(tool.id, lvl)
+				if isOwned then
+					ref.title.Text = string.format("%s (Lv.%d/%d)", tool.name, lvl, UpgradeConfig.MAX_TOOL_LEVEL)
+					local curG = UpgradeConfig.GetToolGrains(tool.id, lvl)
+					local curCd = UpgradeConfig.GetToolCooldown(tool.id, lvl)
+					if cost then
+						local nxtG = UpgradeConfig.GetToolGrains(tool.id, lvl + 1)
+						local nxtCd = UpgradeConfig.GetToolCooldown(tool.id, lvl + 1)
+						ref.info.Text = string.format("%d->%d grains | %.2fs->%.2fs cd", curG, nxtG, curCd, nxtCd)
+						ref.upgBtn.Text = string.format("UPG %dc", cost)
+						local canAfford = playerStats.coins >= cost
+						ref.upgBtn.BackgroundColor3 = if canAfford then Color3.fromRGB(56, 214, 130) else Color3.fromRGB(92, 86, 78)
+					else
+						ref.info.Text = string.format("MAX: %d grains/dig | %.2fs cd", curG, curCd)
+						ref.upgBtn.Text = "MAX"
+						ref.upgBtn.BackgroundColor3 = Color3.fromRGB(92, 86, 78)
+					end
+					ref.equipBtn.Visible = true
+					ref.equipBtn.Text = if isEq then "EQUIPPED" else "EQUIP"
+					ref.equipBtn.BackgroundColor3 = if isEq then Color3.fromRGB(165, 110, 245) else Color3.fromRGB(78, 180, 210)
+				else
+					ref.title.Text = string.format("%s (LOCKED)", tool.name)
+					ref.info.Text = string.format("%d grains/dig | %.2fs cd", tool.baseGrains, tool.baseCooldown)
+					ref.equipBtn.Visible = false
+					local buyCost = cost or tool.unlockCost
+					ref.upgBtn.Text = string.format("BUY %dc", buyCost)
+					local canAfford = playerStats.coins >= buyCost
+					ref.upgBtn.BackgroundColor3 = if canAfford then Color3.fromRGB(245, 198, 92) else Color3.fromRGB(92, 86, 78)
+				end
 			end
 		end
 	end
@@ -1491,7 +1644,7 @@ function SaharaController.Init()
 		end
 		local maxCarry = playerStats.effectiveMaxCarry
 		if playerStats.carriedGrains >= maxCarry then
-			holdingLabel.Text = string.format("%s FULL (%d / %d) — GO TO FURNACE!", string.upper(playerStats.containerName), playerStats.carriedGrains, maxCarry)
+			holdingLabel.Text = string.format("%s FULL (SLOW!) (%d / %d) — GO TO FURNACE!", string.upper(playerStats.containerName), playerStats.carriedGrains, maxCarry)
 			holdingLabel.TextColor3 = Color3.fromRGB(255, 118, 92)
 			scoopBtn.Text = "HANDS FULL!"
 		else
@@ -1681,6 +1834,10 @@ function SaharaController.Init()
 		setShopTab("upgrades")
 	end)
 
+	toolsTabBtn.Activated:Connect(function()
+		setShopTab("tools")
+	end)
+
 	storeTabBtn.Activated:Connect(function()
 		setShopTab("store")
 	end)
@@ -1848,7 +2005,11 @@ function SaharaController.Init()
 		playerStats.robuxRelicSlots = payload.robuxRelicSlots or 0
 		playerStats.maxRelicSlots = payload.maxRelicSlots or 1
 		playerStats.effectiveMaxCarry = payload.effectiveMaxCarry or getStatValue("MaxCarry")
-		playerStats.effectiveScoopPower = payload.effectiveScoopPower or getStatValue("GrainsPerScoop")
+		playerStats.effectiveScoopPower = payload.effectiveScoopPower or 1
+		playerStats.effectiveCooldown = payload.effectiveCooldown or 0.55
+		playerStats.glassSellBonus = payload.glassSellBonus or 1
+		playerStats.equippedToolId = payload.equippedToolId or playerStats.equippedToolId
+		playerStats.toolLevels = payload.toolLevels or playerStats.toolLevels
 		playerStats.toolName = payload.toolName or playerStats.toolName
 		playerStats.containerName = payload.containerName or playerStats.containerName
 		playerStats.totalGrains = payload.totalGrains or 0
@@ -1918,7 +2079,7 @@ function SaharaController.Init()
 		if shopModal.Visible then
 			local char = localPlayer.Character
 			local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
-			if not hrp or (hrp.Position - SaharaConfig.SHOP_STAND_POS).Magnitude > 30 then
+			if not hrp or (hrp.Position - SaharaConfig.SHOP_STAND_POS).Magnitude > 45 then
 				shopModal.Visible = false
 			end
 		end
@@ -1927,7 +2088,7 @@ function SaharaController.Init()
 		setTargetPart(hitPart)
 
 		local now = os.clock()
-		local cooldown = getStatValue("ScoopCooldown")
+		local cooldown = playerStats.effectiveCooldown
 		local elapsed = now - lastLocalScoop
 		local cdProgress = math.clamp(elapsed / math.max(0.01, cooldown), 0, 1)
 		scoopCooldownBar.Size = UDim2.new(cdProgress, 0, 0, 6)
