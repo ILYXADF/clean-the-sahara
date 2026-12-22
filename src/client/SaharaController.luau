@@ -17,7 +17,6 @@ local SaharaController = {}
 function SaharaController.Init()
 	local localPlayer = Players.LocalPlayer
 	local playerGui = localPlayer:WaitForChild("PlayerGui")
-	local camera = Workspace.CurrentCamera
 	local remotes = Remotes.Get()
 
 	local inSahara = false
@@ -354,6 +353,37 @@ function SaharaController.Init()
 	stayBtnCorner.CornerRadius = UDim.new(0, 8)
 	stayBtnCorner.Parent = stayBtn
 
+	-- Bottom-right [E] SCOOP button (mobile + visual prompt)
+	local scoopBtn = Instance.new("TextButton")
+	scoopBtn.Name = "ScoopButton"
+	scoopBtn.Size = UDim2.fromOffset(164, 54)
+	scoopBtn.Position = UDim2.new(1, -24, 1, -28)
+	scoopBtn.AnchorPoint = Vector2.new(1, 1)
+	scoopBtn.BackgroundColor3 = Color3.fromRGB(238, 178, 56)
+	scoopBtn.Font = Enum.Font.GothamBlack
+	scoopBtn.Text = "[E] SCOOP"
+	scoopBtn.TextColor3 = Color3.fromRGB(28, 22, 14)
+	scoopBtn.TextScaled = true
+	scoopBtn.Visible = false
+	scoopBtn.Parent = screenGui
+
+	local scoopBtnCorner = Instance.new("UICorner")
+	scoopBtnCorner.CornerRadius = UDim.new(0, 12)
+	scoopBtnCorner.Parent = scoopBtn
+	local scoopBtnStroke = Instance.new("UIStroke")
+	scoopBtnStroke.Color = Color3.fromRGB(48, 34, 16)
+	scoopBtnStroke.Thickness = 2
+	scoopBtnStroke.Parent = scoopBtn
+
+	-- Front-block highlight SelectionBox
+	local selectionBox = Instance.new("SelectionBox")
+	selectionBox.Name = "FrontSandHighlight"
+	selectionBox.Color3 = Color3.fromRGB(255, 215, 80)
+	selectionBox.LineThickness = 0.08
+	selectionBox.SurfaceTransparency = 0.85
+	selectionBox.SurfaceColor3 = Color3.fromRGB(255, 215, 80)
+	selectionBox.Parent = playerGui
+
 	local function refreshShopUI()
 		shopCoins.Text = string.format("Available Sand Coins: %d", playerStats.coins)
 		for _, key in ipairs(UpgradeConfig.ORDER) do
@@ -421,6 +451,8 @@ function SaharaController.Init()
 		if part and part:GetAttribute("TileId") ~= nil then
 			sandHpBar.Adornee = part
 			sandHpBar.Enabled = true
+			selectionBox.Adornee = part
+			scoopBtn.Visible = not shopModal.Visible
 			updateHpBarDisplay(part)
 			hpConn = part:GetAttributeChangedSignal("HP"):Connect(function()
 				updateHpBarDisplay(part)
@@ -431,6 +463,8 @@ function SaharaController.Init()
 		else
 			sandHpBar.Adornee = nil
 			sandHpBar.Enabled = false
+			selectionBox.Adornee = nil
+			scoopBtn.Visible = false
 		end
 	end
 
@@ -455,25 +489,43 @@ function SaharaController.Init()
 		end)
 	end
 
-	local function raycastSandUnderPointer(): BasePart?
-		if not camera then
-			return nil
-		end
+	local function findFrontSandBlock(): BasePart?
 		local saharaMap = Workspace:FindFirstChild("SaharaMap")
 		local dunes = if saharaMap then saharaMap:FindFirstChild("Dunes") else nil
 		if not dunes then
 			return nil
 		end
+		local char = localPlayer.Character
+		local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+		if not hrp then
+			return nil
+		end
 
-		local mousePos = UserInputService:GetMouseLocation()
-		local ray = camera:ViewportPointToRay(mousePos.X, mousePos.Y)
+		local look = hrp.CFrame.LookVector
+		local forward = Vector3.new(look.X, 0, look.Z)
+		if forward.Magnitude < 0.01 then
+			forward = Vector3.new(0, 0, -1)
+		else
+			forward = forward.Unit
+		end
+
 		local params = RaycastParams.new()
 		params.FilterType = Enum.RaycastFilterType.Include
 		params.FilterDescendantsInstances = { dunes }
 
-		local result = Workspace:Raycast(ray.Origin, ray.Direction * 120, params)
-		if result and result.Instance and result.Instance:IsA("BasePart") then
+		-- 1) Forward-and-slightly-down ray from character chest
+		local origin = hrp.Position + Vector3.new(0, 0.5, 0)
+		local dir = forward * SaharaConfig.PLAYER_REACH_STUDS + Vector3.new(0, -3.5, 0)
+		local result = Workspace:Raycast(origin, dir, params)
+		if result and result.Instance and result.Instance:IsA("BasePart") and result.Instance:GetAttribute("TileId") ~= nil then
 			return result.Instance
+		end
+
+		-- 2) Fallback: downward ray right in front of the player
+		local probeOrigin = hrp.Position + forward * 5 + Vector3.new(0, 4, 0)
+		local downResult = Workspace:Raycast(probeOrigin, Vector3.new(0, -14, 0), params)
+		if downResult and downResult.Instance and downResult.Instance:IsA("BasePart") and downResult.Instance:GetAttribute("TileId") ~= nil then
+			return downResult.Instance
 		end
 		return nil
 	end
@@ -505,18 +557,27 @@ function SaharaController.Init()
 		end
 	end)
 
-	-- Input listeners
+	-- Input listeners ([E] key + mobile scoop button)
+	scoopBtn.MouseButton1Down:Connect(function()
+		if inSahara and not shopModal.Visible then
+			isHolding = true
+		end
+	end)
+	scoopBtn.MouseButton1Up:Connect(function()
+		isHolding = false
+	end)
+
 	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
 		if gameProcessed or not inSahara then
 			return
 		end
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		if input.KeyCode == Enum.KeyCode.E then
 			isHolding = true
 		end
 	end)
 
 	UserInputService.InputEnded:Connect(function(input: InputObject)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		if input.KeyCode == Enum.KeyCode.E or input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 			isHolding = false
 		end
 	end)
@@ -566,7 +627,7 @@ function SaharaController.Init()
 			end
 		end
 
-		local hitPart = raycastSandUnderPointer()
+		local hitPart = findFrontSandBlock()
 		setTargetPart(hitPart)
 
 		if isHolding and hitPart and not shopModal.Visible then
@@ -575,18 +636,9 @@ function SaharaController.Init()
 			if now - lastLocalScoop >= cooldown then
 				local tileId = hitPart:GetAttribute("TileId")
 				if typeof(tileId) == "number" then
-					local char = localPlayer.Character
-					local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
-					if hrp then
-						local dx = hrp.Position.X - hitPart.Position.X
-						local dz = hrp.Position.Z - hitPart.Position.Z
-						local radius = getStatValue("ScoopRadius")
-						if math.sqrt(dx * dx + dz * dz) <= (SaharaConfig.PLAYER_REACH_STUDS + radius) then
-							lastLocalScoop = now
-							spawnSandPuff(hitPart)
-							remotes.ScoopSand:FireServer(tileId)
-						end
-					end
+					lastLocalScoop = now
+					spawnSandPuff(hitPart)
+					remotes.ScoopSand:FireServer(tileId)
 				end
 			end
 		end

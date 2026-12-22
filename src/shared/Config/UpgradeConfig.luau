@@ -22,12 +22,12 @@ local UpgradeConfig = {
 			unit = "grains/dig",
 			levels = {
 				{ value = 1, cost = 0 },
-				{ value = 2, cost = 15 },
-				{ value = 4, cost = 45 },
-				{ value = 8, cost = 120 },
-				{ value = 15, cost = 300 },
-				{ value = 30, cost = 750 },
-				{ value = 60, cost = 1800 },
+				{ value = 3, cost = 10 },
+				{ value = 8, cost = 35 },
+				{ value = 20, cost = 100 },
+				{ value = 50, cost = 280 },
+				{ value = 120, cost = 700 },
+				{ value = 300, cost = 1800 },
 			},
 		},
 		ScoopRadius = {
