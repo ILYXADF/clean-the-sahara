@@ -53,6 +53,8 @@ export type PlayerState = {
 	conveyorPanels: { GlassPanel },
 	carriedPanels: { GlassPanel },
 	totalGrains: number,
+	prestige: number,
+	discoveredRelics: { [string]: boolean },
 	inSahara: boolean,
 	lastScoop: number,
 	robuxSmeltMult: number,
@@ -732,6 +734,41 @@ local function applyDamageToTile(tile: TileData, damage: number): number
 	return taken
 end
 
+function SaharaService.ApplySavedData(player: Player, data: { [string]: any })
+	local state = playerStates[player]
+	if not state then
+		return
+	end
+	state.coins = data.coins or state.coins
+	state.totalGrains = data.totalGrains or state.totalGrains
+	state.prestige = data.prestige or state.prestige
+	if typeof(data.upgrades) == "table" then
+		for k, v in pairs(data.upgrades) do
+			if UpgradeConfig.STATS[k] and typeof(v) == "number" then
+				state.upgrades[k] = math.clamp(v, 1, #UpgradeConfig.STATS[k].levels)
+			end
+		end
+	end
+	if typeof(data.discoveredRelics) == "table" then
+		state.discoveredRelics = data.discoveredRelics
+	end
+	pushPlayerStats(player)
+end
+
+function SaharaService.ExportPlayerData(player: Player): { [string]: any }?
+	local state = playerStates[player]
+	if not state then
+		return nil
+	end
+	return {
+		coins = state.coins,
+		totalGrains = state.totalGrains,
+		prestige = state.prestige,
+		upgrades = state.upgrades,
+		discoveredRelics = state.discoveredRelics,
+	}
+end
+
 function SaharaService.GetPlayerState(player: Player): PlayerState?
 	return playerStates[player]
 end
@@ -807,6 +844,8 @@ function SaharaService.Init()
 				conveyorPanels = {},
 				carriedPanels = {},
 				totalGrains = 0,
+				prestige = 0,
+				discoveredRelics = {},
 				inSahara = false,
 				lastScoop = 0,
 				robuxSmeltMult = 1,
