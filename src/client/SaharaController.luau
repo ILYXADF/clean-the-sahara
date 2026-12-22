@@ -429,10 +429,17 @@ function SaharaController.Init()
 	local destroyConn: RBXScriptConnection? = nil
 
 	local function updateHpBarDisplay(part: BasePart)
+		if part:GetAttribute("Protected") == true then
+			hpText.Text = "Protected (Under Shop)"
+			hpBarFill.Size = UDim2.fromScale(1, 1)
+			hpBarFill.BackgroundColor3 = Color3.fromRGB(160, 150, 130)
+			return
+		end
 		local hp = part:GetAttribute("HP") :: number? or 0
 		local maxHp = part:GetAttribute("MaxHP") :: number? or 1
 		hpText.Text = string.format("Sand: %d / %d grains", math.max(0, hp), math.max(1, maxHp))
 		hpBarFill.Size = UDim2.fromScale(math.clamp(hp / math.max(1, maxHp), 0, 1), 1)
+		hpBarFill.BackgroundColor3 = Color3.fromRGB(255, 200, 74)
 	end
 
 	local function setTargetPart(part: BasePart?)
@@ -452,7 +459,8 @@ function SaharaController.Init()
 			sandHpBar.Adornee = part
 			sandHpBar.Enabled = true
 			selectionBox.Adornee = part
-			scoopBtn.Visible = not shopModal.Visible
+			local isProtected = part:GetAttribute("Protected") == true
+			scoopBtn.Visible = (not shopModal.Visible) and (not isProtected)
 			updateHpBarDisplay(part)
 			hpConn = part:GetAttributeChangedSignal("HP"):Connect(function()
 				updateHpBarDisplay(part)
@@ -630,7 +638,7 @@ function SaharaController.Init()
 		local hitPart = findFrontSandBlock()
 		setTargetPart(hitPart)
 
-		if isHolding and hitPart and not shopModal.Visible then
+		if isHolding and hitPart and not shopModal.Visible and hitPart:GetAttribute("Protected") ~= true then
 			local now = os.clock()
 			local cooldown = getStatValue("ScoopCooldown")
 			if now - lastLocalScoop >= cooldown then
