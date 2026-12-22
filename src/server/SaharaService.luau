@@ -86,11 +86,11 @@ local clearedWorldGrains = 0
 local computedSpawnPos = SaharaConfig.BASECAMP_SPAWN_POS
 local computedShopPos = SaharaConfig.SHOP_STAND_POS
 local computedDepositPos = SaharaConfig.SHOP_STAND_POS + Vector3.new(-16.5, 0, -6.5)
-local DEPOSIT_ZONE_RADIUS = 7
+local DEPOSIT_ZONE_RADIUS = 8.5
 local gridOriginX = 0
 local gridOriginZ = 0
 local nextTileId = 1
-local shadeZones: { { pos: Vector3, radius: number } } = {}
+local shadeZones: { { minX: number, maxX: number, minZ: number, maxZ: number } } = {}
 
 local MAX_SLOPE_DIFF = 2.4
 local physicsQueue: { { gx: number, gz: number } } = {}
@@ -642,29 +642,29 @@ local function buildStallFrame(parent: Folder, name: string, pos: Vector3, strip
 
 	local counter = makePart({
 		name = "Counter",
-		size = Vector3.new(8.5, 3.2, 4.2),
-		position = pos + Vector3.new(0, 1.6, 0),
+		size = Vector3.new(13.0, 4.4, 6.2),
+		position = pos + Vector3.new(0, 2.2, 0),
 		color = Color3.fromRGB(132, 86, 48),
 		material = Enum.Material.WoodPlanks,
 		parent = stall,
 	})
 	makePart({
 		name = "CounterTop",
-		size = Vector3.new(9.1, 0.4, 4.8),
-		position = pos + Vector3.new(0, 3.4, 0),
+		size = Vector3.new(13.8, 0.55, 7.0),
+		position = pos + Vector3.new(0, 4.65, 0),
 		color = Color3.fromRGB(178, 128, 76),
 		material = Enum.Material.Wood,
 		parent = stall,
 	})
 	for i, offset in ipairs({
-		Vector3.new(-3.9, 5.2, -1.7),
-		Vector3.new(3.9, 5.2, -1.7),
-		Vector3.new(-3.9, 5.2, 1.7),
-		Vector3.new(3.9, 5.2, 1.7),
+		Vector3.new(-6.0, 7.3, -2.6),
+		Vector3.new(6.0, 7.3, -2.6),
+		Vector3.new(-6.0, 7.3, 2.6),
+		Vector3.new(6.0, 7.3, 2.6),
 	}) do
 		makePart({
 			name = "Post_" .. tostring(i),
-			size = Vector3.new(0.5, 7, 0.5),
+			size = Vector3.new(0.75, 10.2, 0.75),
 			position = pos + offset,
 			color = Color3.fromRGB(110, 72, 40),
 			material = Enum.Material.Wood,
@@ -672,11 +672,11 @@ local function buildStallFrame(parent: Folder, name: string, pos: Vector3, strip
 		})
 	end
 	for i, col in ipairs({ stripeA, stripeB, stripeA, stripeB }) do
-		local xOff = -3.3 + (i - 1) * 2.2
+		local xOff = -5.1 + (i - 1) * 3.4
 		makePart({
 			name = "Canopy_" .. tostring(i),
-			size = Vector3.new(2.2, 0.45, 5.6),
-			position = pos + Vector3.new(xOff, 8.9, 0),
+			size = Vector3.new(3.4, 0.6, 8.2),
+			position = pos + Vector3.new(xOff, 12.6, 0),
 			color = col,
 			material = Enum.Material.Fabric,
 			parent = stall,
@@ -684,8 +684,8 @@ local function buildStallFrame(parent: Folder, name: string, pos: Vector3, strip
 	end
 	local signPart = makePart({
 		name = "StallSign",
-		size = Vector3.new(8.2, 1.6, 0.3),
-		position = pos + Vector3.new(0, 7.6, -1.9),
+		size = Vector3.new(12.2, 2.2, 0.4),
+		position = pos + Vector3.new(0, 10.6, -2.9),
 		color = Color3.fromRGB(40, 32, 24),
 		material = Enum.Material.Wood,
 		parent = stall,
@@ -706,7 +706,7 @@ local function buildStallFrame(parent: Folder, name: string, pos: Vector3, strip
 	local light = Instance.new("PointLight")
 	light.Color = signColor
 	light.Brightness = 2
-	light.Range = 22
+	light.Range = 30
 	light.Parent = counter
 	return counter
 end
@@ -717,7 +717,7 @@ local function buildShopStand(basecampFolder: Folder, standPos: Vector3)
 	standFolder.Parent = basecampFolder
 
 	-- STALL 1: Glass Market Stall (Separate Selling Stall)
-	local marketPos = standPos + Vector3.new(-1, 0, 0)
+	local marketPos = standPos + Vector3.new(1.5, 0, 0)
 	buildStallFrame(
 		standFolder,
 		"GlassMarketStall",
@@ -728,13 +728,13 @@ local function buildShopStand(basecampFolder: Folder, standPos: Vector3)
 		Color3.fromRGB(128, 245, 255)
 	)
 	-- Decorative tinted glass display panes on Market counter
-	makePart({ name = "DisplayPaneA", size = Vector3.new(1.3, 1.1, 0.2), position = marketPos + Vector3.new(2.2, 4.15, 0.5), color = Color3.fromRGB(92, 235, 148), material = Enum.Material.Glass, parent = standFolder })
-	makePart({ name = "DisplayPaneB", size = Vector3.new(1.3, 1.4, 0.2), position = marketPos + Vector3.new(3.2, 4.3, -0.3), color = Color3.fromRGB(186, 108, 255), material = Enum.Material.Glass, parent = standFolder })
+	makePart({ name = "DisplayPaneA", size = Vector3.new(1.9, 1.6, 0.25), position = marketPos + Vector3.new(3.2, 5.7, 0.7), color = Color3.fromRGB(92, 235, 148), material = Enum.Material.Glass, parent = standFolder })
+	makePart({ name = "DisplayPaneB", size = Vector3.new(1.9, 2.1, 0.25), position = marketPos + Vector3.new(4.8, 5.95, -0.4), color = Color3.fromRGB(186, 108, 255), material = Enum.Material.Glass, parent = standFolder })
 
 	local sellTray = makePart({
 		name = "SellTray",
-		size = Vector3.new(2.8, 0.3, 1.8),
-		position = marketPos + Vector3.new(-1.2, 3.7, 0),
+		size = Vector3.new(4.2, 0.4, 2.6),
+		position = marketPos + Vector3.new(-1.8, 5.1, 0),
 		color = Color3.fromRGB(92, 232, 255),
 		material = Enum.Material.Neon,
 		canCollide = false,
@@ -746,7 +746,7 @@ local function buildShopStand(basecampFolder: Folder, standPos: Vector3)
 	sellPrompt.ActionText = "Sell Glass Panels"
 	sellPrompt.ObjectText = "Glass Market"
 	sellPrompt.HoldDuration = 0
-	sellPrompt.MaxActivationDistance = 10
+	sellPrompt.MaxActivationDistance = 14
 	sellPrompt.RequiresLineOfSight = false
 	sellPrompt.Parent = sellTray
 
@@ -765,7 +765,7 @@ local function buildShopStand(basecampFolder: Folder, standPos: Vector3)
 	end)
 
 	-- STALL 2: Tool & Upgrade Shop Stall (Separate Upgrade Stall)
-	local upgradeStallPos = standPos + Vector3.new(12, 0, 0)
+	local upgradeStallPos = standPos + Vector3.new(18.5, 0, 0)
 	buildStallFrame(
 		standFolder,
 		"UpgradeShopStall",
@@ -776,13 +776,13 @@ local function buildShopStand(basecampFolder: Folder, standPos: Vector3)
 		Color3.fromRGB(255, 224, 128)
 	)
 	-- Decorative miniature shovel prop on Upgrade counter
-	makePart({ name = "PropHandle", size = Vector3.new(0.2, 0.2, 2.0), position = upgradeStallPos + Vector3.new(-2.4, 3.85, 0), color = Color3.fromRGB(132, 86, 48), material = Enum.Material.Wood, parent = standFolder })
-	makePart({ name = "PropBlade", size = Vector3.new(0.8, 0.15, 0.9), position = upgradeStallPos + Vector3.new(-2.4, 3.85, -1.2), color = Color3.fromRGB(245, 198, 72), material = Enum.Material.Metal, parent = standFolder })
+	makePart({ name = "PropHandle", size = Vector3.new(0.3, 0.3, 3.0), position = upgradeStallPos + Vector3.new(-3.6, 5.3, 0), color = Color3.fromRGB(132, 86, 48), material = Enum.Material.Wood, parent = standFolder })
+	makePart({ name = "PropBlade", size = Vector3.new(1.2, 0.22, 1.35), position = upgradeStallPos + Vector3.new(-3.6, 5.3, -1.8), color = Color3.fromRGB(245, 198, 72), material = Enum.Material.Metal, parent = standFolder })
 
 	local upgradePad = makePart({
 		name = "UpgradeCounterPad",
-		size = Vector3.new(2.8, 0.3, 1.8),
-		position = upgradeStallPos + Vector3.new(1.2, 3.7, 0),
+		size = Vector3.new(4.2, 0.4, 2.6),
+		position = upgradeStallPos + Vector3.new(1.8, 5.1, 0),
 		color = Color3.fromRGB(245, 198, 72),
 		material = Enum.Material.Neon,
 		canCollide = false,
@@ -794,7 +794,7 @@ local function buildShopStand(basecampFolder: Folder, standPos: Vector3)
 	prompt.ActionText = "Open Upgrades & Store"
 	prompt.ObjectText = "Tool & Upgrade Shop"
 	prompt.HoldDuration = 0
-	prompt.MaxActivationDistance = 10
+	prompt.MaxActivationDistance = 14
 	prompt.RequiresLineOfSight = false
 	prompt.Parent = upgradePad
 
@@ -805,36 +805,36 @@ local function buildShopStand(basecampFolder: Folder, standPos: Vector3)
 		end
 	end)
 
-	-- Conveyor Belt connecting Sahara Furnace (-17) to Glass Market Stall (-3)
+	-- Conveyor Belt connecting Sahara Furnace (-25) to Glass Market Stall (+1.5)
 	local conveyorFolder = Instance.new("Folder")
 	conveyorFolder.Name = "ConveyorBelt"
 	conveyorFolder.Parent = standFolder
 
 	local beltFrame = makePart({
 		name = "BeltFrame",
-		size = Vector3.new(12.6, 1.1, 3.4),
-		position = standPos + Vector3.new(-10.0, 0.55, 0),
+		size = Vector3.new(16.5, 1.5, 4.6),
+		position = standPos + Vector3.new(-13.5, 0.75, 0),
 		color = Color3.fromRGB(54, 58, 64),
 		material = Enum.Material.Metal,
 		parent = conveyorFolder,
 	})
 	makePart({
 		name = "BeltSurface",
-		size = Vector3.new(12.2, 0.16, 2.5),
-		position = standPos + Vector3.new(-10.0, 1.16, 0),
+		size = Vector3.new(16.0, 0.22, 3.5),
+		position = standPos + Vector3.new(-13.5, 1.58, 0),
 		color = Color3.fromRGB(36, 38, 42),
 		material = Enum.Material.DiamondPlate,
 		parent = conveyorFolder,
 	})
-	makePart({ name = "RailNorth", size = Vector3.new(12.6, 0.45, 0.25), position = standPos + Vector3.new(-10.0, 1.32, -1.55), color = Color3.fromRGB(235, 178, 56), material = Enum.Material.Metal, parent = conveyorFolder })
-	makePart({ name = "RailSouth", size = Vector3.new(12.6, 0.45, 0.25), position = standPos + Vector3.new(-10.0, 1.32, 1.55), color = Color3.fromRGB(235, 178, 56), material = Enum.Material.Metal, parent = conveyorFolder })
+	makePart({ name = "RailNorth", size = Vector3.new(16.5, 0.6, 0.35), position = standPos + Vector3.new(-13.5, 1.8, -2.1), color = Color3.fromRGB(235, 178, 56), material = Enum.Material.Metal, parent = conveyorFolder })
+	makePart({ name = "RailSouth", size = Vector3.new(16.5, 0.6, 0.35), position = standPos + Vector3.new(-13.5, 1.8, 2.1), color = Color3.fromRGB(235, 178, 56), material = Enum.Material.Metal, parent = conveyorFolder })
 
 	for slotIdx = 1, GlassConfig.MAX_CONVEYOR_PANELS do
-		local slotX = -14.7 + (slotIdx - 1) * 2.35
+		local slotX = -19.5 + (slotIdx - 1) * 3.0
 		makePart({
 			name = "ConveyorSlot_" .. tostring(slotIdx),
-			size = Vector3.new(1.9, 0.08, 2.1),
-			position = standPos + Vector3.new(slotX, 1.26, 0),
+			size = Vector3.new(2.5, 0.12, 2.8),
+			position = standPos + Vector3.new(slotX, 1.72, 0),
 			color = Color3.fromRGB(78, 180, 210),
 			material = Enum.Material.Neon,
 			canCollide = false,
@@ -848,7 +848,7 @@ local function buildShopStand(basecampFolder: Folder, standPos: Vector3)
 	collectPrompt.ActionText = "Collect Glass Panels"
 	collectPrompt.ObjectText = "Conveyor (Max 5)"
 	collectPrompt.HoldDuration = 0
-	collectPrompt.MaxActivationDistance = 12
+	collectPrompt.MaxActivationDistance = 15
 	collectPrompt.RequiresLineOfSight = false
 	collectPrompt.Parent = beltFrame
 
@@ -863,56 +863,56 @@ local function buildShopStand(basecampFolder: Folder, standPos: Vector3)
 		end
 	end)
 
-	-- Upgraded Sahara Furnace at (-17, 0, 0)
-	local furnacePos = standPos + Vector3.new(-17.5, 0, 0)
+	-- Upgraded Sahara Furnace at (-25, 0, 0)
+	local furnacePos = standPos + Vector3.new(-25, 0, 0)
 	local furnaceFolder = Instance.new("Folder")
 	furnaceFolder.Name = "SaharaFurnace"
 	furnaceFolder.Parent = standFolder
 
 	local kilnBase = makePart({
 		name = "KilnBase",
-		size = Vector3.new(6.2, 4.8, 6.2),
-		position = furnacePos + Vector3.new(0, 2.4, 0),
+		size = Vector3.new(9.6, 7.6, 9.6),
+		position = furnacePos + Vector3.new(0, 3.8, 0),
 		color = Color3.fromRGB(64, 56, 52),
 		material = Enum.Material.Slate,
 		parent = furnaceFolder,
 	})
 	makePart({
 		name = "IronBandLower",
-		size = Vector3.new(6.5, 0.4, 6.5),
-		position = furnacePos + Vector3.new(0, 1.0, 0),
+		size = Vector3.new(10.1, 0.65, 10.1),
+		position = furnacePos + Vector3.new(0, 1.6, 0),
 		color = Color3.fromRGB(42, 44, 48),
 		material = Enum.Material.Metal,
 		parent = furnaceFolder,
 	})
 	makePart({
 		name = "IronBandUpper",
-		size = Vector3.new(6.5, 0.4, 6.5),
-		position = furnacePos + Vector3.new(0, 4.2, 0),
+		size = Vector3.new(10.1, 0.65, 10.1),
+		position = furnacePos + Vector3.new(0, 6.6, 0),
 		color = Color3.fromRGB(42, 44, 48),
 		material = Enum.Material.Metal,
 		parent = furnaceFolder,
 	})
 	makePart({
 		name = "KilnCap",
-		size = Vector3.new(4.8, 1.4, 4.8),
-		position = furnacePos + Vector3.new(0, 5.5, 0),
+		size = Vector3.new(7.4, 2.2, 7.4),
+		position = furnacePos + Vector3.new(0, 8.7, 0),
 		color = Color3.fromRGB(76, 66, 60),
 		material = Enum.Material.Slate,
 		parent = furnaceFolder,
 	})
 	makePart({
 		name = "KilnChimney",
-		size = Vector3.new(2.4, 4.6, 2.4),
-		position = furnacePos + Vector3.new(0, 8.5, 0),
+		size = Vector3.new(3.8, 7.2, 3.8),
+		position = furnacePos + Vector3.new(0, 13.4, 0),
 		color = Color3.fromRGB(48, 44, 42),
 		material = Enum.Material.Metal,
 		parent = furnaceFolder,
 	})
 	local fireChamber = makePart({
 		name = "FireChamber",
-		size = Vector3.new(3.0, 2.4, 0.5),
-		position = furnacePos + Vector3.new(0, 1.8, -3.0),
+		size = Vector3.new(4.8, 3.8, 0.7),
+		position = furnacePos + Vector3.new(0, 2.8, -4.7),
 		color = Color3.fromRGB(255, 118, 36),
 		material = Enum.Material.Neon,
 		canCollide = false,
@@ -920,8 +920,8 @@ local function buildShopStand(basecampFolder: Folder, standPos: Vector3)
 	})
 	local furnaceLight = Instance.new("PointLight")
 	furnaceLight.Color = Color3.fromRGB(255, 138, 48)
-	furnaceLight.Brightness = 2.8
-	furnaceLight.Range = 24
+	furnaceLight.Brightness = 3.2
+	furnaceLight.Range = 32
 	furnaceLight.Parent = fireChamber
 
 	local embers = Instance.new("ParticleEmitter")
@@ -937,9 +937,9 @@ local function buildShopStand(basecampFolder: Folder, standPos: Vector3)
 	embers.Parent = fireChamber
 
 	local furnaceBillboard = Instance.new("BillboardGui")
-	furnaceBillboard.Size = UDim2.fromOffset(250, 54)
-	furnaceBillboard.StudsOffset = Vector3.new(0, 9.5, 0)
-	furnaceBillboard.MaxDistance = 70
+	furnaceBillboard.Size = UDim2.fromOffset(300, 64)
+	furnaceBillboard.StudsOffset = Vector3.new(0, 13.5, 0)
+	furnaceBillboard.MaxDistance = 90
 	furnaceBillboard.Parent = kilnBase
 	local furnaceLabel = Instance.new("TextLabel")
 	furnaceLabel.Size = UDim2.fromScale(1, 1)
@@ -957,7 +957,7 @@ local function buildShopStand(basecampFolder: Folder, standPos: Vector3)
 	furnacePrompt.ActionText = "Deposit Sand Batch"
 	furnacePrompt.ObjectText = "Sahara Furnace"
 	furnacePrompt.HoldDuration = 0
-	furnacePrompt.MaxActivationDistance = 12
+	furnacePrompt.MaxActivationDistance = 15
 	furnacePrompt.RequiresLineOfSight = false
 	furnacePrompt.Parent = kilnBase
 
@@ -980,20 +980,20 @@ local function buildShopStand(basecampFolder: Folder, standPos: Vector3)
 	end)
 
 	-- Clearly Marked Auto-Deposit Zone in front of Sahara Furnace
-	computedDepositPos = furnacePos + Vector3.new(0, 0, -7.2)
+	computedDepositPos = furnacePos + Vector3.new(0, 0, -10.8)
 	local depPad = makePart({
 		name = "DepositZonePad",
-		size = Vector3.new(8.5, 0.25, 8.5),
-		position = computedDepositPos + Vector3.new(0, 0.14, 0),
+		size = Vector3.new(11, 0.3, 11),
+		position = computedDepositPos + Vector3.new(0, 0.16, 0),
 		color = Color3.fromRGB(255, 188, 56),
 		material = Enum.Material.Neon,
 		canCollide = false,
 		parent = furnaceFolder,
 	})
-	for _, bOff in ipairs({ Vector3.new(-4, 1.2, -4), Vector3.new(4, 1.2, -4), Vector3.new(-4, 1.2, 4), Vector3.new(4, 1.2, 4) }) do
+	for _, bOff in ipairs({ Vector3.new(-5.2, 1.6, -5.2), Vector3.new(5.2, 1.6, -5.2), Vector3.new(-5.2, 1.6, 5.2), Vector3.new(5.2, 1.6, 5.2) }) do
 		makePart({
 			name = "DepositBollard",
-			size = Vector3.new(0.45, 2.4, 0.45),
+			size = Vector3.new(0.6, 3.2, 0.6),
 			position = computedDepositPos + bOff,
 			color = Color3.fromRGB(255, 214, 72),
 			material = Enum.Material.Neon,
@@ -1012,8 +1012,8 @@ local function buildShopStand(basecampFolder: Folder, standPos: Vector3)
 
 	local depSign = makePart({
 		name = "DepositZoneSign",
-		size = Vector3.new(8.8, 1.8, 0.3),
-		position = computedDepositPos + Vector3.new(0, 5.4, -4.0),
+		size = Vector3.new(11.5, 2.4, 0.4),
+		position = computedDepositPos + Vector3.new(0, 7.2, -5.2),
 		color = Color3.fromRGB(36, 28, 20),
 		material = Enum.Material.Wood,
 		parent = furnaceFolder,
@@ -1028,6 +1028,69 @@ local function buildShopStand(basecampFolder: Folder, standPos: Vector3)
 		lbl.Font = Enum.Font.GothamBlack
 		lbl.Text = "AUTO-DEPOSIT ZONE — BRING BUCKET / SACK / ROLLER HERE"
 		lbl.TextColor3 = Color3.fromRGB(255, 224, 110)
+		lbl.TextScaled = true
+		lbl.Parent = gui
+	end
+
+	-- Sole Shade Spot on the Map: Basecamp Shade Pavilion covering Furnace & Shop Stalls
+	local pavFolder = Instance.new("Folder")
+	pavFolder.Name = "BasecampShadePavilion"
+	pavFolder.Parent = standFolder
+
+	local pavCenter = standPos + Vector3.new(-2, 0, -4.5)
+	for idx, pOff in ipairs({
+		Vector3.new(-30.4, 7.6, -13.4),
+		Vector3.new(0, 7.6, -13.4),
+		Vector3.new(30.4, 7.6, -13.4),
+		Vector3.new(-30.4, 7.6, 13.4),
+		Vector3.new(0, 7.6, 13.4),
+		Vector3.new(30.4, 7.6, 13.4),
+	}) do
+		makePart({
+			name = "PavilionPost_" .. tostring(idx),
+			size = Vector3.new(1.2, 15.2, 1.2),
+			position = pavCenter + pOff,
+			color = Color3.fromRGB(115, 76, 44),
+			material = Enum.Material.Wood,
+			parent = pavFolder,
+		})
+	end
+	makePart({ name = "FrontBeam", size = Vector3.new(62, 0.9, 0.9), position = pavCenter + Vector3.new(0, 15.1, -13.4), color = Color3.fromRGB(92, 60, 34), material = Enum.Material.Wood, parent = pavFolder })
+	makePart({ name = "BackBeam", size = Vector3.new(62, 0.9, 0.9), position = pavCenter + Vector3.new(0, 15.1, 13.4), color = Color3.fromRGB(92, 60, 34), material = Enum.Material.Wood, parent = pavFolder })
+	makePart({ name = "LeftBeam", size = Vector3.new(0.9, 0.9, 28), position = pavCenter + Vector3.new(-30.4, 15.1, 0), color = Color3.fromRGB(92, 60, 34), material = Enum.Material.Wood, parent = pavFolder })
+	makePart({ name = "RightBeam", size = Vector3.new(0.9, 0.9, 28), position = pavCenter + Vector3.new(30.4, 15.1, 0), color = Color3.fromRGB(92, 60, 34), material = Enum.Material.Wood, parent = pavFolder })
+
+	for i = 1, 8 do
+		local xOff = -27.125 + (i - 1) * 7.75
+		local col = if i % 2 == 1 then Color3.fromRGB(242, 224, 188) else Color3.fromRGB(198, 108, 68)
+		makePart({
+			name = "ShadeRoof_" .. tostring(i),
+			size = Vector3.new(7.75, 0.45, 28),
+			position = pavCenter + Vector3.new(xOff, 15.6, 0),
+			color = col,
+			material = Enum.Material.Fabric,
+			parent = pavFolder,
+		})
+	end
+
+	local pavSign = makePart({
+		name = "PavilionSign",
+		size = Vector3.new(18, 2.0, 0.4),
+		position = pavCenter + Vector3.new(0, 14.0, -13.9),
+		color = Color3.fromRGB(36, 28, 20),
+		material = Enum.Material.Wood,
+		parent = pavFolder,
+	})
+	for _, face in ipairs({ Enum.NormalId.Front, Enum.NormalId.Back }) do
+		local gui = Instance.new("SurfaceGui")
+		gui.Face = face
+		gui.Parent = pavSign
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.fromScale(1, 1)
+		lbl.BackgroundTransparency = 1
+		lbl.Font = Enum.Font.GothamBlack
+		lbl.Text = "BASECAMP SHADE — COOL & REFILL WATER"
+		lbl.TextColor3 = Color3.fromRGB(128, 245, 255)
 		lbl.TextScaled = true
 		lbl.Parent = gui
 	end
@@ -1114,178 +1177,19 @@ local function createSandTile(gx: number, gz: number, wx: number, wz: number, he
 	return tileData
 end
 
-local function buildOasis(parent: Folder, oasisPos: Vector3, index: number)
-	local folder = Instance.new("Folder")
-	folder.Name = "Oasis_" .. tostring(index)
-	folder.Parent = parent
-
-	-- Turquoise water pool
-	makePart({
-		name = "OasisPool",
-		size = Vector3.new(12, 0.4, 10),
-		position = oasisPos + Vector3.new(0, 0.2, 0),
-		color = Color3.fromRGB(52, 204, 218),
-		material = Enum.Material.Glass,
-		canCollide = false,
-		parent = folder,
-	})
-
-	-- Shaded Bedouin canopy
-	local canopyPos = oasisPos + Vector3.new(8, 0, 0)
-	for _, off in ipairs({ Vector3.new(-3, 3.5, -3), Vector3.new(3, 3.5, -3), Vector3.new(-3, 3.5, 3), Vector3.new(3, 3.5, 3) }) do
-		makePart({
-			name = "TentPost",
-			size = Vector3.new(0.4, 7, 0.4),
-			position = canopyPos + off,
-			color = Color3.fromRGB(115, 76, 44),
-			material = Enum.Material.Wood,
-			parent = folder,
-		})
-	end
-	makePart({
-		name = "ShadeCanopy",
-		size = Vector3.new(7.4, 0.4, 7.4),
-		position = canopyPos + Vector3.new(0, 7.1, 0),
-		color = Color3.fromRGB(224, 168, 86),
-		material = Enum.Material.Fabric,
-		parent = folder,
-	})
-
-	-- 3 Palm Trees
-	local treeOffsets = {
-		Vector3.new(-8, 0, -5),
-		Vector3.new(-7, 0, 6),
-		Vector3.new(5, 0, -8),
-	}
-	for tIdx, tOff in ipairs(treeOffsets) do
-		local tBase = oasisPos + tOff
-		makePart({
-			name = "PalmTrunk_" .. tostring(tIdx),
-			size = Vector3.new(1.1, 11, 1.1),
-			position = tBase + Vector3.new(0, 5.5, 0),
-			color = Color3.fromRGB(122, 84, 50),
-			material = Enum.Material.Wood,
-			parent = folder,
-		})
-		makePart({
-			name = "PalmLeavesA_" .. tostring(tIdx),
-			size = Vector3.new(8.5, 0.8, 3.2),
-			position = tBase + Vector3.new(0, 11.2, 0),
-			color = Color3.fromRGB(68, 164, 72),
-			material = Enum.Material.Grass,
-			parent = folder,
-		})
-		makePart({
-			name = "PalmLeavesB_" .. tostring(tIdx),
-			size = Vector3.new(3.2, 0.8, 8.5),
-			position = tBase + Vector3.new(0, 11.2, 0),
-			color = Color3.fromRGB(78, 178, 82),
-			material = Enum.Material.Grass,
-			parent = folder,
-		})
-	end
-
-	local sign = makePart({
-		name = "OasisSign",
-		size = Vector3.new(8, 1.8, 0.4),
-		position = canopyPos + Vector3.new(0, 5.8, -3.5),
-		color = Color3.fromRGB(44, 34, 24),
-		material = Enum.Material.Wood,
-		parent = folder,
-	})
-	for _, face in ipairs({ Enum.NormalId.Front, Enum.NormalId.Back }) do
-		local gui = Instance.new("SurfaceGui")
-		gui.Face = face
-		gui.Parent = sign
-		local lbl = Instance.new("TextLabel")
-		lbl.Size = UDim2.fromScale(1, 1)
-		lbl.BackgroundTransparency = 1
-		lbl.Font = Enum.Font.GothamBlack
-		lbl.Text = "SHADE OASIS — COOL & REFILL WATER"
-		lbl.TextColor3 = Color3.fromRGB(128, 245, 255)
-		lbl.TextScaled = true
-		lbl.Parent = gui
-	end
-end
-
-local function buildSaharaWorld()
-	local existingMap = Workspace:FindFirstChild("SaharaMap")
-	if existingMap then
-		existingMap:Destroy()
-	end
-	local existingPlaceholder = Workspace:FindFirstChild("SaharaPlaceholder")
-	if existingPlaceholder then
-		existingPlaceholder:Destroy()
-	end
-
-	local mapFolder = Instance.new("Folder")
-	mapFolder.Name = "SaharaMap"
-	mapFolder.Parent = Workspace
-
-	local center = SaharaConfig.CENTER_POS
-	local spanX = SaharaConfig.GRID_X * SaharaConfig.TILE_SIZE
-	local spanZ = SaharaConfig.GRID_Z * SaharaConfig.TILE_SIZE
-
-	-- Desert bedrock floor (top surface at Y = 0)
-	makePart({
-		name = "DesertBedrock",
-		size = Vector3.new(spanX + 20, 4, spanZ + 20),
-		position = center - Vector3.new(0, 2, 0),
-		color = Color3.fromRGB(110, 96, 80),
-		material = Enum.Material.Slate,
-		parent = mapFolder,
-	})
-
-	-- Low sandstone boundary walls around the 240x240 desert
-	local wallColor = Color3.fromRGB(186, 146, 94)
-	local halfX = spanX * 0.5 + 10
-	local halfZ = spanZ * 0.5 + 10
-	makePart({ name = "WallN", size = Vector3.new(spanX + 22, 8, 2), position = center + Vector3.new(0, 4, -halfZ), color = wallColor, material = Enum.Material.Sandstone, parent = mapFolder })
-	makePart({ name = "WallS", size = Vector3.new(spanX + 22, 8, 2), position = center + Vector3.new(0, 4, halfZ), color = wallColor, material = Enum.Material.Sandstone, parent = mapFolder })
-	makePart({ name = "WallW", size = Vector3.new(2, 8, spanZ + 22), position = center + Vector3.new(-halfX, 4, 0), color = wallColor, material = Enum.Material.Sandstone, parent = mapFolder })
-	makePart({ name = "WallE", size = Vector3.new(2, 8, spanZ + 22), position = center + Vector3.new(halfX, 4, 0), color = wallColor, material = Enum.Material.Sandstone, parent = mapFolder })
-
-	-- Rolling Dunes Grid (fills entire Sahara; shop rests on a leveled sand plateau)
-	local basecampFolder = Instance.new("Folder")
-	basecampFolder.Name = "Basecamp"
-	basecampFolder.Parent = mapFolder
-
-	local dunesFolder = Instance.new("Folder")
-	dunesFolder.Name = "Dunes"
-	dunesFolder.Parent = mapFolder
-	dunesFolderRef = dunesFolder
-
-	table.clear(tilesById)
-	table.clear(gridTiles)
-	table.clear(physicsQueue)
-	table.clear(physicsQueued)
-	table.clear(shadeZones)
-	totalWorldGrains = 0
-	clearedWorldGrains = 0
-	nextTileId = 1
-
-	local startX = center.X - spanX * 0.5 + SaharaConfig.TILE_SIZE * 0.5
-	local startZ = center.Z - spanZ * 0.5 + SaharaConfig.TILE_SIZE * 0.5
-	gridOriginX = startX
-	gridOriginZ = startZ
-
 	local shopGridX = math.clamp(math.round((SaharaConfig.SHOP_STAND_POS.X - startX) / SaharaConfig.TILE_SIZE), 0, SaharaConfig.GRID_X - 1)
 	local shopGridZ = math.clamp(math.round((SaharaConfig.SHOP_STAND_POS.Z - startZ) / SaharaConfig.TILE_SIZE), 0, SaharaConfig.GRID_Z - 1)
 	local shopBaseY = computeRawDuneHeight(shopGridX, shopGridZ)
 	computedShopPos = Vector3.new(SaharaConfig.SHOP_STAND_POS.X, shopBaseY, SaharaConfig.SHOP_STAND_POS.Z)
-	table.insert(shadeZones, { pos = computedShopPos, radius = SaharaConfig.SHOP_PROTECT_RADIUS + 2 })
 
-	local oasisData: { { pos: Vector3, baseY: number } } = {}
-	for _, off in ipairs(SaharaConfig.OASIS_OFFSETS) do
-		local ox = center.X + off.X
-		local oz = center.Z + off.Z
-		local ogx = math.clamp(math.round((ox - startX) / SaharaConfig.TILE_SIZE), 0, SaharaConfig.GRID_X - 1)
-		local ogz = math.clamp(math.round((oz - startZ) / SaharaConfig.TILE_SIZE), 0, SaharaConfig.GRID_Z - 1)
-		local oBaseY = computeRawDuneHeight(ogx, ogz)
-		local oPos = Vector3.new(ox, oBaseY, oz)
-		table.insert(oasisData, { pos = oPos, baseY = oBaseY })
-		table.insert(shadeZones, { pos = oPos, radius = SaharaConfig.OASIS_SHADE_RADIUS })
-	end
+	local pavCenterX = computedShopPos.X - 2
+	local pavCenterZ = computedShopPos.Z - 4.5
+	table.insert(shadeZones, {
+		minX = pavCenterX - 31,
+		maxX = pavCenterX + 31,
+		minZ = pavCenterZ - 14,
+		maxZ = pavCenterZ + 14,
+	})
 
 	local spawnGridX = math.clamp(math.round((SaharaConfig.BASECAMP_SPAWN_POS.X - startX) / SaharaConfig.TILE_SIZE), 0, SaharaConfig.GRID_X - 1)
 	local spawnGridZ = math.clamp(math.round((SaharaConfig.BASECAMP_SPAWN_POS.Z - startZ) / SaharaConfig.TILE_SIZE), 0, SaharaConfig.GRID_Z - 1)
@@ -1298,23 +1202,11 @@ local function buildSaharaWorld()
 			local wx = startX + gx * SaharaConfig.TILE_SIZE
 			local wz = startZ + gz * SaharaConfig.TILE_SIZE
 
-			local sdx = wx - computedShopPos.X
-			local sdz = wz - computedShopPos.Z
+			local sdx = wx - pavCenterX
+			local sdz = wz - pavCenterZ
 			local shopDist = math.sqrt(sdx * sdx + sdz * sdz)
 			local isProtected = shopDist <= SaharaConfig.SHOP_PROTECT_RADIUS
 			local flatY: number? = if isProtected then shopBaseY else nil
-
-			if not isProtected then
-				for _, od in ipairs(oasisData) do
-					local odx = wx - od.pos.X
-					local odz = wz - od.pos.Z
-					if math.sqrt(odx * odx + odz * odz) <= SaharaConfig.OASIS_SHADE_RADIUS then
-						isProtected = true
-						flatY = od.baseY
-						break
-					end
-				end
-			end
 
 			local height = if flatY then flatY else computeRawDuneHeight(gx, gz)
 			local tileData = createSandTile(gx, gz, wx, wz, height, isProtected)
@@ -1331,9 +1223,6 @@ local function buildSaharaWorld()
 	end
 
 	buildShopStand(basecampFolder, computedShopPos)
-	for idx, od in ipairs(oasisData) do
-		buildOasis(basecampFolder, od.pos, idx)
-	end
 	if relicServiceRef then
 		relicServiceRef.SpawnRelicsForMap(mapFolder, gridTiles)
 	end
@@ -1843,7 +1732,7 @@ function SaharaService.Init()
 			state.heat = math.max(0, state.heat - SaharaConfig.WATER_COOL_AMOUNT)
 			pushPlayerStats(player)
 		elseif state.waterSips <= 0 then
-			remotes.NotifyToast:FireClient(player, "Canteen empty! Visit Basecamp or a Shade Oasis to refill.")
+			remotes.NotifyToast:FireClient(player, "Canteen empty! Return to Basecamp Shade to refill.")
 		end
 	end)
 
@@ -1901,9 +1790,7 @@ function SaharaService.Init()
 					local inZone = false
 					local pos = hrp.Position
 					for _, zone in ipairs(shadeZones) do
-						local dx = pos.X - zone.pos.X
-						local dz = pos.Z - zone.pos.Z
-						if math.sqrt(dx * dx + dz * dz) <= zone.radius then
+						if pos.X >= zone.minX and pos.X <= zone.maxX and pos.Z >= zone.minZ and pos.Z <= zone.maxZ then
 							inZone = true
 							break
 						end
