@@ -302,6 +302,23 @@ function SaharaController.Init()
 	relicsBtnCorner.CornerRadius = UDim.new(0, 8)
 	relicsBtnCorner.Parent = openRelicsBtn
 
+	-- Prestige Ready shortcut button
+	local prestigeReadyBtn = Instance.new("TextButton")
+	prestigeReadyBtn.Name = "PrestigeReadyButton"
+	prestigeReadyBtn.Size = UDim2.fromOffset(148, 34)
+	prestigeReadyBtn.Position = UDim2.new(1, -16, 0, 144)
+	prestigeReadyBtn.AnchorPoint = Vector2.new(1, 0)
+	prestigeReadyBtn.BackgroundColor3 = Color3.fromRGB(245, 148, 46)
+	prestigeReadyBtn.Font = Enum.Font.GothamBlack
+	prestigeReadyBtn.Text = "PRESTIGE READY!"
+	prestigeReadyBtn.TextColor3 = Color3.fromRGB(24, 16, 10)
+	prestigeReadyBtn.TextScaled = true
+	prestigeReadyBtn.Visible = false
+	prestigeReadyBtn.Parent = screenGui
+	local prReadyCorner = Instance.new("UICorner")
+	prReadyCorner.CornerRadius = UDim.new(0, 8)
+	prReadyCorner.Parent = prestigeReadyBtn
+
 	-- Relics Modal
 	local relicsModal = Instance.new("Frame")
 	relicsModal.Name = "RelicsModal"
@@ -1241,7 +1258,7 @@ function SaharaController.Init()
 		local nextMult = 1 + (playerStats.prestige + 1) * SaharaConfig.PRESTIGE_BONUS_PER_LEVEL
 		prestigeHeader.Text = string.format("SANDSTORM PRESTIGE [P%d]", playerStats.prestige)
 		prestigeDesc.Text = string.format(
-			"Resets Coins & Upgrades for a permanent Cash Multiplier!\n\nCurrent Bonus: %.1fx -> Next Bonus: %.1fx\nPrestige Cost: %d Coins",
+			"Resets Coins & Upgrades for permanent scaling!\nCash: %.1fx -> %.1fx | Smelt: +25%%/P | Scoop: +20%%/P\nKeeps all Relics, Relic Slots & Robux Passes.\nCost: %d Coins",
 			curMult,
 			nextMult,
 			pCost
@@ -1417,11 +1434,11 @@ function SaharaController.Init()
 		coinsLabel.Text = string.format("Coins: %d", playerStats.coins)
 		glassLabel.Text = string.format("Panels: %d", #playerStats.carriedPanels)
 		if playerStats.friendBonusPct > 0 then
-			powerLabel.Text = string.format("Power: %d | +%d%% Friend", getStatValue("GrainsPerScoop"), playerStats.friendBonusPct)
+			powerLabel.Text = string.format("Power: %d | +%d%% Friend", playerStats.effectiveScoopPower, playerStats.friendBonusPct)
 		else
-			powerLabel.Text = string.format("Power: %d/dig", getStatValue("GrainsPerScoop"))
+			powerLabel.Text = string.format("Power: %d/dig", playerStats.effectiveScoopPower)
 		end
-		local maxCarry = getStatValue("MaxCarry")
+		local maxCarry = playerStats.effectiveMaxCarry
 		if playerStats.carriedGrains >= maxCarry then
 			holdingLabel.Text = string.format("HANDS FULL (%d / %d) — PUT IN FURNACE!", playerStats.carriedGrains, maxCarry)
 			holdingLabel.TextColor3 = Color3.fromRGB(255, 118, 92)
@@ -1480,6 +1497,9 @@ function SaharaController.Init()
 			waterBtn.Visible = playerStats.maxWaterSips > 0
 			waterBtn.Text = string.format("[F] WATER (%d/%d)", playerStats.waterSips, playerStats.maxWaterSips)
 		end
+
+		local pCost = SaharaConfig.GetPrestigeCost(playerStats.prestige)
+		prestigeReadyBtn.Visible = playerStats.coins >= pCost
 
 		if shopModal.Visible then
 			refreshShopUI()
@@ -1632,6 +1652,15 @@ function SaharaController.Init()
 			shopModal.Visible = false
 			refreshRelicsUI()
 			relicsModal.Visible = not relicsModal.Visible
+		end
+	end)
+
+	prestigeReadyBtn.Activated:Connect(function()
+		if inSahara then
+			relicsModal.Visible = false
+			refreshShopUI()
+			setShopTab("prestige")
+			shopModal.Visible = true
 		end
 	end)
 
@@ -1829,6 +1858,9 @@ function SaharaController.Init()
 		if not inSahara then
 			return
 		end
+
+		local pCost = SaharaConfig.GetPrestigeCost(playerStats.prestige)
+		prestigeReadyBtn.Visible = playerStats.coins >= pCost
 
 		if shopModal.Visible then
 			local char = localPlayer.Character
