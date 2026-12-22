@@ -17,6 +17,7 @@ type TileData = {
 	maxHp: number,
 	origHeight: number,
 	pos: Vector3,
+	protected: boolean,
 }
 
 type PlayerState = {
@@ -34,6 +35,8 @@ local tilesById: { [number]: TileData } = {}
 local playerStates: { [Player]: PlayerState } = {}
 local totalWorldGrains = 0
 local clearedWorldGrains = 0
+local computedSpawnPos = SaharaConfig.BASECAMP_SPAWN_POS
+local computedShopPos = SaharaConfig.SHOP_STAND_POS
 
 local function makePart(props: {
 	name: string,
@@ -92,30 +95,18 @@ local function pushSaharaProgress(targetPlayer: Player?)
 	end
 end
 
-local function computeDuneHeight(gx: number, gz: number, worldX: number, worldZ: number): number
+local function computeRawDuneHeight(gx: number, gz: number): number
 	local nx = gx * 0.14
 	local nz = gz * 0.14
 	local n1 = math.noise(nx, nz, 1.7) -- roughly -0.5 .. 0.5
 	local n2 = math.noise(nx * 2.1, nz * 2.1, 4.3) * 0.4
 	local ridge = math.sin(gx * 0.28 + gz * 0.18) * 0.25
 	local normalized = math.clamp((n1 + n2 + ridge + 0.55) / 1.1, 0, 1)
-	local height = SaharaConfig.MIN_DUNE_HEIGHT
+	return SaharaConfig.MIN_DUNE_HEIGHT
 		+ normalized * (SaharaConfig.MAX_DUNE_HEIGHT - SaharaConfig.MIN_DUNE_HEIGHT)
-
-	-- Gently taper dunes near Basecamp so there is no awkward wall right against the deck
-	local dx = worldX - SaharaConfig.BASECAMP_POS.X
-	local dz = worldZ - SaharaConfig.BASECAMP_POS.Z
-	local dist = math.sqrt(dx * dx + dz * dz)
-	if dist < SaharaConfig.BASECAMP_CLEAR_RADIUS + 18 then
-		local t = math.clamp((dist - SaharaConfig.BASECAMP_CLEAR_RADIUS) / 18, 0, 1)
-		height = SaharaConfig.MIN_DUNE_HEIGHT + (height - SaharaConfig.MIN_DUNE_HEIGHT) * t
-	end
-
-	return height
 end
 
-local function buildShopStand(basecampFolder: Folder)
-	local standPos = SaharaConfig.SHOP_STAND_POS
+local function buildShopStand(basecampFolder: Folder, standPos: Vector3)
 	local standFolder = Instance.new("Folder")
 	standFolder.Name = "ShopStand"
 	standFolder.Parent = basecampFolder
@@ -261,22 +252,11 @@ local function buildSaharaWorld()
 	makePart({ name = "WallW", size = Vector3.new(2, 8, spanZ + 22), position = center + Vector3.new(-halfX, 4, 0), color = wallColor, material = Enum.Material.Sandstone, parent = mapFolder })
 	makePart({ name = "WallE", size = Vector3.new(2, 8, spanZ + 22), position = center + Vector3.new(halfX, 4, 0), color = wallColor, material = Enum.Material.Sandstone, parent = mapFolder })
 
-	-- Basecamp wooden deck + Shop Stand
+	-- Rolling Dunes Grid (fills entire Sahara; shop rests on a leveled sand plateau)
 	local basecampFolder = Instance.new("Folder")
 	basecampFolder.Name = "Basecamp"
 	basecampFolder.Parent = mapFolder
 
-	makePart({
-		name = "BasecampDeck",
-		size = Vector3.new(36, 1, 22),
-		position = SaharaConfig.BASECAMP_POS,
-		color = Color3.fromRGB(164, 122, 76),
-		material = Enum.Material.WoodPlanks,
-		parent = basecampFolder,
-	})
-	buildShopStand(basecampFolder)
-
-	-- Rolling Dunes Grid
 	local dunesFolder = Instance.new("Folder")
 	dunesFolder.Name = "Dunes"
 	dunesFolder.Parent = mapFolder
@@ -287,6 +267,17 @@ local function buildSaharaWorld()
 
 	local startX = center.X - spanX * 0.5 + SaharaConfig.TILE_SIZE * 0.5
 	local startZ = center.Z - spanZ * 0.5 + SaharaConfig.TILE_SIZE * 0.5
+
+	local shopGridX = math.clamp(math.round((SaharaConfig.SHOP_STAND_POS.X - startX) / SaharaConfig.TILE_SIZE), 0, SaharaConfig.GRID_X - 1)
+	local shopGridZ = math.clamp(math.round((SaharaConfig.SHOP_STAND_POS.Z - startZ) / SaharaConfig.TILE_SIZE), 0, SaharaConfig.GRID_Z - 1)
+	local shopBaseY = computeRawDuneHeight(shopGridX, shopGridZ)
+	computedShopPos = Vector3.new(SaharaConfig.SHOP_STAND_POS.X, shopBaseY, SaharaConfig.SHOP_STAND_POS.Z)
+
+	local spawnGridX = math.clamp(math.round((SaharaConfig.BASECAMP_SPAWN_POS.X - startX) / SaharaConfig.TILE_SIZE), 0, SaharaConfig.GRID_X - 1)
+	local spawnGridZ = math.clamp(math.round((SaharaConfig.BASECAMP_SPAWN_POS.Z - startZ) / SaharaConfig.TILE_SIZE), 0, SaharaConfig.GRID_Z - 1)
+	local spawnSurfaceY = computeRawDuneHeight(spawnGridX, spawnGridZ)
+	computedSpawnPos = Vector3.new(SaharaConfig.BASECAMP_SPAWN_POS.X, spawnSurfaceY + 4, SaharaConfig.BASECAMP_SPAWN_POS.Z)
+
 	local nextId = 1
 
 	for gx = 0, SaharaConfig.GRID_X - 1 do
@@ -294,13 +285,12 @@ local function buildSaharaWorld()
 			local wx = startX + gx * SaharaConfig.TILE_SIZE
 			local wz = startZ + gz * SaharaConfig.TILE_SIZE
 
-			local dx = wx - SaharaConfig.BASECAMP_POS.X
-			local dz = wz - SaharaConfig.BASECAMP_POS.Z
-			if math.sqrt(dx * dx + dz * dz) < SaharaConfig.BASECAMP_CLEAR_RADIUS then
-				continue
-			end
+			local sdx = wx - computedShopPos.X
+			local sdz = wz - computedShopPos.Z
+			local shopDist = math.sqrt(sdx * sdx + sdz * sdz)
+			local isProtected = shopDist <= SaharaConfig.SHOP_PROTECT_RADIUS
 
-			local height = computeDuneHeight(gx, gz, wx, wz)
+			local height = if isProtected then shopBaseY else computeRawDuneHeight(gx, gz)
 			local hp = math.max(1, math.round(height * SaharaConfig.GRAINS_PER_STUD))
 			local heightRatio = math.clamp(
 				(height - SaharaConfig.MIN_DUNE_HEIGHT)
@@ -308,12 +298,14 @@ local function buildSaharaWorld()
 				0,
 				1
 			)
-			-- Warm golden sand palette: darker in valleys, sun-bleached on dune crests
-			local sandColor = Color3.fromRGB(
-				math.round(224 + heightRatio * 24),
-				math.round(186 + heightRatio * 26),
-				math.round(104 + heightRatio * 22)
-			)
+			-- Warm golden sand palette; slightly compacted sandstone tint under the Shop Stand
+			local sandColor = if isProtected
+				then Color3.fromRGB(214, 178, 114)
+				else Color3.fromRGB(
+					math.round(224 + heightRatio * 24),
+					math.round(186 + heightRatio * 26),
+					math.round(104 + heightRatio * 22)
+				)
 
 			local pos = Vector3.new(wx, height * 0.5, wz)
 			local part = makePart({
@@ -328,6 +320,7 @@ local function buildSaharaWorld()
 			part:SetAttribute("HP", hp)
 			part:SetAttribute("MaxHP", hp)
 			part:SetAttribute("OrigHeight", height)
+			part:SetAttribute("Protected", isProtected)
 
 			tilesById[nextId] = {
 				id = nextId,
@@ -336,15 +329,20 @@ local function buildSaharaWorld()
 				maxHp = hp,
 				origHeight = height,
 				pos = pos,
+				protected = isProtected,
 			}
-			totalWorldGrains += hp
+			if not isProtected then
+				totalWorldGrains += hp
+			end
 			nextId += 1
 		end
 	end
+
+	buildShopStand(basecampFolder, computedShopPos)
 end
 
 local function applyDamageToTile(tile: TileData, damage: number): number
-	if tile.hp <= 0 then
+	if tile.protected or tile.hp <= 0 then
 		return 0
 	end
 	local taken = math.min(tile.hp, damage)
@@ -363,6 +361,10 @@ local function applyDamageToTile(tile: TileData, damage: number): number
 	end
 
 	return taken
+end
+
+function SaharaService.GetSpawnPosition(): Vector3
+	return computedSpawnPos
 end
 
 function SaharaService.SetPlayerInSahara(player: Player, isInSahara: boolean)
@@ -430,7 +432,7 @@ function SaharaService.Init()
 		end
 
 		local target = tilesById[tileId]
-		if not target or target.hp <= 0 then
+		if not target or target.protected or target.hp <= 0 then
 			return
 		end
 

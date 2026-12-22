@@ -441,12 +441,15 @@ local function launchPad(pad: PadRuntime)
 				end
 			else
 				-- Studio / placeholder drop zone
+				local spawnBase = if saharaServiceRef
+					then saharaServiceRef.GetSpawnPosition()
+					else LobbyConfig.PREVIEW_SAHARA_POS
 				for index, p in ipairs(validSquad) do
 					local char = p.Character
 					if char then
 						local angle = ((index - 1) / math.max(1, #validSquad)) * math.pi * 2
 						local offset = Vector3.new(math.cos(angle) * 4, 0, math.sin(angle) * 4)
-						char:PivotTo(CFrame.new(LobbyConfig.PREVIEW_SAHARA_POS + offset))
+						char:PivotTo(CFrame.new(spawnBase + offset))
 					end
 					if saharaServiceRef then
 						saharaServiceRef.SetPlayerInSahara(p, true)
