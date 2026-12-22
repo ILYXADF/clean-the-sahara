@@ -64,6 +64,58 @@ function SaharaController.Init()
 	screenGui.Enabled = false
 	screenGui.Parent = playerGui
 
+	local uiScale = Instance.new("UIScale")
+	uiScale.Parent = screenGui
+
+	local function updateResponsiveScale()
+		local cam = Workspace.CurrentCamera
+		if cam then
+			local minDim = math.min(cam.ViewportSize.X, cam.ViewportSize.Y)
+			uiScale.Scale = if minDim < 520 then 0.78 else 1
+		end
+	end
+	updateResponsiveScale()
+	if Workspace.CurrentCamera then
+		Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(updateResponsiveScale)
+	end
+
+	local function playSfx(soundId: string, volume: number, pitch: number?)
+		local s = Instance.new("Sound")
+		s.SoundId = soundId
+		s.Volume = volume
+		s.PlaybackSpeed = pitch or 1
+		s.Parent = screenGui
+		s:Play()
+		task.delay(1.5, function()
+			if s.Parent then
+				s:Destroy()
+			end
+		end)
+	end
+
+	local function spawnCoinPopup(amount: number)
+		local popup = Instance.new("TextLabel")
+		popup.Size = UDim2.fromOffset(180, 32)
+		popup.Position = UDim2.new(0.5, math.random(-60, 60), 0, 146)
+		popup.AnchorPoint = Vector2.new(0.5, 0)
+		popup.BackgroundTransparency = 1
+		popup.Font = Enum.Font.GothamBlack
+		popup.Text = string.format("+%d Coins!", amount)
+		popup.TextColor3 = Color3.fromRGB(115, 255, 160)
+		popup.TextStrokeTransparency = 0.2
+		popup.TextScaled = true
+		popup.ZIndex = 25
+		popup.Parent = screenGui
+		task.spawn(function()
+			for i = 1, 18 do
+				task.wait(0.03)
+				popup.Position = popup.Position - UDim2.fromOffset(0, 2)
+				popup.TextTransparency = i / 18
+			end
+			popup:Destroy()
+		end)
+	end
+
 	-- Top-center Progress & Stats HUD
 	local hudFrame = Instance.new("Frame")
 	hudFrame.Name = "HudFrame"
@@ -702,6 +754,7 @@ function SaharaController.Init()
 		buyCorner.Parent = buyBtn
 
 		buyBtn.Activated:Connect(function()
+			playSfx("rbxassetid://12221967", 0.35, 1.1)
 			remotes.BuyUpgrade:FireServer(key)
 		end)
 
@@ -1298,8 +1351,15 @@ function SaharaController.Init()
 		shopModal.Visible = true
 	end)
 
+	local prevCoins = 0
 	remotes.PlayerStatsUpdated.OnClientEvent:Connect(function(payload: { [string]: any })
-		playerStats.coins = payload.coins or 0
+		local newCoins = payload.coins or 0
+		if inSahara and newCoins > prevCoins then
+			spawnCoinPopup(newCoins - prevCoins)
+			playSfx("rbxassetid://131323304", 0.4, 1.05)
+		end
+		prevCoins = newCoins
+		playerStats.coins = newCoins
 		playerStats.carriedGrains = payload.carriedGrains or 0
 		playerStats.carriedPanels = payload.carriedPanels or {}
 		playerStats.conveyorPanels = payload.conveyorPanels or {}
@@ -1397,6 +1457,7 @@ function SaharaController.Init()
 				if typeof(tileId) == "number" then
 					lastLocalScoop = now
 					spawnSandPuff(hitPart)
+					playSfx("rbxassetid://12222200", 0.22, 0.9 + math.random() * 0.25)
 					remotes.ScoopSand:FireServer(tileId)
 				end
 			end
