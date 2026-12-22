@@ -17,6 +17,8 @@ local REMOTE_NAMES = {
 	"BuyGamePass",
 	"BuyCoinPack",
 	"NotifyToast",
+	"TriggerPrestige",
+	"SandstormVFX",
 }
 
 local Remotes = {}
@@ -35,6 +37,8 @@ export type RemoteMap = {
 	BuyGamePass: RemoteEvent,
 	BuyCoinPack: RemoteEvent,
 	NotifyToast: RemoteEvent,
+	TriggerPrestige: RemoteEvent,
+	SandstormVFX: RemoteEvent,
 }
 
 function Remotes.Get(): RemoteMap
@@ -75,6 +79,8 @@ function Remotes.Get(): RemoteMap
 		BuyGamePass = resolved:WaitForChild("BuyGamePass") :: RemoteEvent,
 		BuyCoinPack = resolved:WaitForChild("BuyCoinPack") :: RemoteEvent,
 		NotifyToast = resolved:WaitForChild("NotifyToast") :: RemoteEvent,
+		TriggerPrestige = resolved:WaitForChild("TriggerPrestige") :: RemoteEvent,
+		SandstormVFX = resolved:WaitForChild("SandstormVFX") :: RemoteEvent,
 	}
 end
 
