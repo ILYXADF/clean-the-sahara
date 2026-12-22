@@ -29,6 +29,8 @@ local REMOTE_NAMES = {
 	"BuyVehicle",
 	"ToggleVehicle",
 	"OpenGarage",
+	"BuyRobuxBoost",
+	"GlobalEventUpdated",
 }
 
 local Remotes = {}
@@ -59,6 +61,8 @@ export type RemoteMap = {
 	BuyVehicle: RemoteEvent,
 	ToggleVehicle: RemoteEvent,
 	OpenGarage: RemoteEvent,
+	BuyRobuxBoost: RemoteEvent,
+	GlobalEventUpdated: RemoteEvent,
 }
 
 function Remotes.Get(): RemoteMap
@@ -111,6 +115,8 @@ function Remotes.Get(): RemoteMap
 		BuyVehicle = resolved:WaitForChild("BuyVehicle") :: RemoteEvent,
 		ToggleVehicle = resolved:WaitForChild("ToggleVehicle") :: RemoteEvent,
 		OpenGarage = resolved:WaitForChild("OpenGarage") :: RemoteEvent,
+		BuyRobuxBoost = resolved:WaitForChild("BuyRobuxBoost") :: RemoteEvent,
+		GlobalEventUpdated = resolved:WaitForChild("GlobalEventUpdated") :: RemoteEvent,
 	}
 end
 

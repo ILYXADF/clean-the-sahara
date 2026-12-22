@@ -12,6 +12,8 @@ export type PlayerSaveData = {
 	toolLevels: { [string]: number },
 	ownedVehicles: { [string]: boolean },
 	equippedVehicleId: string?,
+	robuxLuckLevel: number,
+	robuxGlassPriceLevel: number,
 	discoveredRelics: { [string]: boolean },
 	equippedRelics: { string },
 	coinRelicSlots: number,
@@ -48,6 +50,8 @@ local function getDefaultData(): PlayerSaveData
 		toolLevels = { bare_hands = 1 },
 		ownedVehicles = {},
 		equippedVehicleId = nil,
+		robuxLuckLevel = 0,
+		robuxGlassPriceLevel = 0,
 		discoveredRelics = {},
 		equippedRelics = {},
 		coinRelicSlots = 0,
@@ -86,6 +90,8 @@ local function buildSavePayload(player: Player): PlayerSaveData
 			data.toolLevels = exported.toolLevels or { bare_hands = 1 }
 			data.ownedVehicles = exported.ownedVehicles or {}
 			data.equippedVehicleId = exported.equippedVehicleId
+			data.robuxLuckLevel = exported.robuxLuckLevel or 0
+			data.robuxGlassPriceLevel = exported.robuxGlassPriceLevel or 0
 			data.discoveredRelics = exported.discoveredRelics or {}
 			data.equippedRelics = exported.equippedRelics or {}
 			data.coinRelicSlots = exported.coinRelicSlots or 0
@@ -141,6 +147,8 @@ function DataService.LoadProfile(player: Player)
 			if typeof(result.equippedVehicleId) == "string" then
 				data.equippedVehicleId = result.equippedVehicleId
 			end
+			data.robuxLuckLevel = result.robuxLuckLevel or 0
+			data.robuxGlassPriceLevel = result.robuxGlassPriceLevel or 0
 			if typeof(result.discoveredRelics) == "table" then
 				data.discoveredRelics = result.discoveredRelics
 			end

@@ -57,6 +57,9 @@ function SaharaController.Init()
 		ownedVehicles = {} :: { [string]: boolean },
 		equippedVehicleId = nil :: string?,
 		inVehicle = false,
+		isVip = false,
+		robuxLuckLevel = 0,
+		robuxGlassPriceLevel = 0,
 		toolName = "Bare Hands",
 		containerName = "Bare Hands",
 		totalGrains = 0,
@@ -260,6 +263,24 @@ function SaharaController.Init()
 	heatVignette.ZIndex = 1
 	heatVignette.Visible = false
 	heatVignette.Parent = screenGui
+
+	-- Global Random Event Banner below top HUD
+	local eventBanner = Instance.new("TextLabel")
+	eventBanner.Name = "GlobalEventBanner"
+	eventBanner.Size = UDim2.fromOffset(360, 28)
+	eventBanner.Position = UDim2.new(0.5, 0, 0, 170)
+	eventBanner.AnchorPoint = Vector2.new(0.5, 0)
+	eventBanner.BackgroundColor3 = Color3.fromRGB(48, 28, 72)
+	eventBanner.BackgroundTransparency = 0.12
+	eventBanner.Font = Enum.Font.GothamBlack
+	eventBanner.Text = ""
+	eventBanner.TextColor3 = Color3.fromRGB(255, 224, 96)
+	eventBanner.TextScaled = true
+	eventBanner.Visible = false
+	eventBanner.Parent = screenGui
+	local evCorner = Instance.new("UICorner")
+	evCorner.CornerRadius = UDim.new(0, 8)
+	evCorner.Parent = eventBanner
 
 	-- Top-left ESC Return hint pill (also clickable on mobile)
 	local escHintBtn = Instance.new("TextButton")
@@ -1296,6 +1317,63 @@ function SaharaController.Init()
 		end)
 	end
 
+	local boostBtnRefs: { [string]: TextButton } = {}
+	for _, boost in ipairs(MonetizationConfig.ROBUX_BOOSTS) do
+		local row = Instance.new("Frame")
+		row.LayoutOrder = orderIdx
+		orderIdx += 1
+		row.Size = UDim2.new(1, -10, 0, 68)
+		row.BackgroundColor3 = Color3.fromRGB(42, 34, 58)
+		row.ZIndex = 11
+		row.Parent = storeScrollFrame
+		local rowCorner = Instance.new("UICorner")
+		rowCorner.CornerRadius = UDim.new(0, 10)
+		rowCorner.Parent = row
+
+		local rowTitle = Instance.new("TextLabel")
+		rowTitle.Size = UDim2.new(0.62, -12, 0, 26)
+		rowTitle.Position = UDim2.fromOffset(12, 8)
+		rowTitle.BackgroundTransparency = 1
+		rowTitle.Font = Enum.Font.GothamBlack
+		rowTitle.Text = boost.name
+		rowTitle.TextColor3 = Color3.fromRGB(220, 185, 255)
+		rowTitle.TextXAlignment = Enum.TextXAlignment.Left
+		rowTitle.TextScaled = true
+		rowTitle.ZIndex = 12
+		rowTitle.Parent = row
+
+		local rowInfo = Instance.new("TextLabel")
+		rowInfo.Size = UDim2.new(0.62, -12, 0, 24)
+		rowInfo.Position = UDim2.fromOffset(12, 36)
+		rowInfo.BackgroundTransparency = 1
+		rowInfo.Font = Enum.Font.GothamMedium
+		rowInfo.Text = boost.desc
+		rowInfo.TextColor3 = Color3.fromRGB(224, 224, 224)
+		rowInfo.TextXAlignment = Enum.TextXAlignment.Left
+		rowInfo.TextScaled = true
+		rowInfo.ZIndex = 12
+		rowInfo.Parent = row
+
+		local buyBoostBtn = Instance.new("TextButton")
+		buyBoostBtn.Size = UDim2.new(0.34, -12, 0, 44)
+		buyBoostBtn.Position = UDim2.new(0.66, 0, 0.5, -22)
+		buyBoostBtn.BackgroundColor3 = Color3.fromRGB(165, 110, 245)
+		buyBoostBtn.Font = Enum.Font.GothamBlack
+		buyBoostBtn.Text = string.format("%d R$ (Lv.0/%d)", boost.priceRobux, boost.maxLevel)
+		buyBoostBtn.TextColor3 = Color3.new(1, 1, 1)
+		buyBoostBtn.TextScaled = true
+		buyBoostBtn.ZIndex = 12
+		buyBoostBtn.Parent = row
+		local bbCorner = Instance.new("UICorner")
+		bbCorner.CornerRadius = UDim.new(0, 8)
+		bbCorner.Parent = buyBoostBtn
+
+		buyBoostBtn.Activated:Connect(function()
+			remotes.BuyRobuxBoost:FireServer(boost.id)
+		end)
+		boostBtnRefs[boost.id] = buyBoostBtn
+	end
+
 	local listLayout = Instance.new("UIListLayout")
 	listLayout.Padding = UDim.new(0, 8)
 	listLayout.SortOrder = Enum.SortOrder.LayoutOrder
@@ -1610,13 +1688,32 @@ function SaharaController.Init()
 			else Color3.fromRGB(92, 86, 78)
 		for _, upass in ipairs(MonetizationConfig.UTILITY_PASSES) do
 			local ref = passBtnRefs[upass.id]
-			if ref and upass.id == "sun_umbrella" then
-				if playerStats.hasUmbrella then
+			if ref then
+				local isOwned = if upass.id == "sun_umbrella"
+					then playerStats.hasUmbrella
+					elseif upass.id == "vip_pass" then playerStats.isVip
+					elseif upass.id == "relic_slot_5" then playerStats.robuxRelicSlots >= 1
+					elseif upass.id == "relic_slot_6" then playerStats.robuxRelicSlots >= 2
+					else false
+				if isOwned then
 					ref.btn.Text = "OWNED"
 					ref.btn.BackgroundColor3 = Color3.fromRGB(92, 86, 78)
 				else
 					ref.btn.Text = string.format("%d R$", upass.priceRobux)
 					ref.btn.BackgroundColor3 = Color3.fromRGB(245, 152, 54)
+				end
+			end
+		end
+		for _, boost in ipairs(MonetizationConfig.ROBUX_BOOSTS) do
+			local bBtn = boostBtnRefs[boost.id]
+			if bBtn then
+				local cur = if boost.id == "luck_boost" then playerStats.robuxLuckLevel else playerStats.robuxGlassPriceLevel
+				if cur >= boost.maxLevel then
+					bBtn.Text = string.format("MAX (Lv.%d/%d)", cur, boost.maxLevel)
+					bBtn.BackgroundColor3 = Color3.fromRGB(92, 86, 78)
+				else
+					bBtn.Text = string.format("%d R$ (Lv.%d/%d)", boost.priceRobux, cur, boost.maxLevel)
+					bBtn.BackgroundColor3 = Color3.fromRGB(165, 110, 245)
 				end
 			end
 		end
@@ -1887,6 +1984,17 @@ function SaharaController.Init()
 
 		local pCost = SaharaConfig.GetPrestigeCost(playerStats.prestige)
 		prestigeReadyBtn.Visible = playerStats.coins >= pCost
+
+		if activeEventName ~= "" then
+			local rem = math.max(0, math.ceil(activeEventEndTime - os.clock()))
+			if rem > 0 then
+				eventBanner.Text = string.format("EVENT: %s (%ds)", activeEventName, rem)
+				eventBanner.Visible = true
+			else
+				activeEventName = ""
+				eventBanner.Visible = false
+			end
+		end
 
 		if shopModal.Visible then
 			refreshShopUI()
@@ -2245,6 +2353,9 @@ function SaharaController.Init()
 		playerStats.ownedVehicles = payload.ownedVehicles or playerStats.ownedVehicles
 		playerStats.equippedVehicleId = payload.equippedVehicleId
 		playerStats.inVehicle = payload.inVehicle == true
+		playerStats.isVip = payload.isVip == true
+		playerStats.robuxLuckLevel = payload.robuxLuckLevel or 0
+		playerStats.robuxGlassPriceLevel = payload.robuxGlassPriceLevel or 0
 		playerStats.toolName = payload.toolName or playerStats.toolName
 		playerStats.containerName = payload.containerName or playerStats.containerName
 		playerStats.totalGrains = payload.totalGrains or 0
@@ -2260,6 +2371,19 @@ function SaharaController.Init()
 			setTargetTerrain(nil, nil)
 		else
 			refreshHudUI()
+		end
+	end)
+
+	local activeEventName = ""
+	local activeEventEndTime = 0
+	remotes.GlobalEventUpdated.OnClientEvent:Connect(function(payload: { [string]: any }?)
+		if payload and typeof(payload.name) == "string" then
+			activeEventName = payload.name
+			activeEventEndTime = os.clock() + (payload.remaining or 90)
+			eventBanner.Visible = true
+		else
+			activeEventName = ""
+			eventBanner.Visible = false
 		end
 	end)
 
@@ -2311,6 +2435,17 @@ function SaharaController.Init()
 
 		local pCost = SaharaConfig.GetPrestigeCost(playerStats.prestige)
 		prestigeReadyBtn.Visible = playerStats.coins >= pCost
+
+		if activeEventName ~= "" then
+			local rem = math.max(0, math.ceil(activeEventEndTime - os.clock()))
+			if rem > 0 then
+				eventBanner.Text = string.format("EVENT: %s (%ds)", activeEventName, rem)
+				eventBanner.Visible = true
+			else
+				activeEventName = ""
+				eventBanner.Visible = false
+			end
+		end
 
 		if shopModal.Visible then
 			local char = localPlayer.Character

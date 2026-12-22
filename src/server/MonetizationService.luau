@@ -39,6 +39,9 @@ local function recomputeSmeltMult(player: Player)
 		if saharaServiceRef.SetRobuxRelicSlots then
 			saharaServiceRef.SetRobuxRelicSlots(player, rSlots)
 		end
+		if saharaServiceRef.SetIsVip then
+			saharaServiceRef.SetIsVip(player, owned ~= nil and owned["vip_pass"] == true)
+		end
 	end
 end
 
@@ -136,6 +139,24 @@ function MonetizationService.Init(saharaService: any)
 		if not player then
 			return Enum.ProductPurchaseDecision.NotProcessedYet
 		end
+		local boost = MonetizationConfig.GetBoostByProductId(receiptInfo.ProductId)
+		if boost then
+			local receipts = processedReceiptsByPlayer[player]
+			if not receipts then
+				receipts = {}
+				processedReceiptsByPlayer[player] = receipts
+			end
+			local key = tostring(receiptInfo.PurchaseId)
+			if not receipts[key] then
+				receipts[key] = true
+				if saharaServiceRef.AddRobuxBoostLevel then
+					saharaServiceRef.AddRobuxBoostLevel(player, boost.id)
+				end
+				remotes.NotifyToast:FireClient(player, string.format("Upgraded %s!", boost.name))
+			end
+			return Enum.ProductPurchaseDecision.PurchaseGranted
+		end
+
 		local pack = MonetizationConfig.GetPackByProductId(receiptInfo.ProductId)
 		if not pack then
 			return Enum.ProductPurchaseDecision.NotProcessedYet
@@ -192,6 +213,26 @@ function MonetizationService.Init(saharaService: any)
 			remotes.NotifyToast:FireClient(player, string.format("[Studio Test] +%d Coins! Set real ID in MonetizationConfig.luau for live.", pack.coins))
 		else
 			remotes.NotifyToast:FireClient(player, "This Coin Pack is not configured yet.")
+		end
+	end)
+
+	remotes.BuyRobuxBoost.OnServerEvent:Connect(function(player: Player, boostId: any)
+		if typeof(boostId) ~= "string" then
+			return
+		end
+		local boost = MonetizationConfig.GetBoostById(boostId)
+		if not boost then
+			return
+		end
+		if boost.productId > 0 then
+			MarketplaceService:PromptProductPurchase(player, boost.productId)
+		elseif RunService:IsStudio() then
+			if saharaServiceRef and saharaServiceRef.AddRobuxBoostLevel then
+				saharaServiceRef.AddRobuxBoostLevel(player, boost.id)
+			end
+			remotes.NotifyToast:FireClient(player, string.format("[Studio Test] Upgraded %s! Set real ID in MonetizationConfig.luau for live.", boost.name))
+		else
+			remotes.NotifyToast:FireClient(player, "This Boost is not configured yet.")
 		end
 	end)
 end

@@ -75,6 +75,9 @@ export type PlayerState = {
 	ownedVehicles: { [string]: boolean },
 	equippedVehicleId: string?,
 	inVehicle: boolean,
+	isVip: boolean,
+	robuxLuckLevel: number,
+	robuxGlassPriceLevel: number,
 	upgrades: { [string]: number },
 }
 
@@ -107,6 +110,23 @@ local MAX_SLOPE_DIFF = 1.6
 local physicsQueue: { { gx: number, gz: number } } = {}
 local physicsQueued: { [string]: boolean } = {}
 local lastSlideVfxTime = 0
+
+type GlobalEventDef = {
+	id: string,
+	name: string,
+	luckMult: number,
+	sellMult: number,
+	smeltMult: number,
+	heatMult: number,
+}
+local GLOBAL_EVENTS: { GlobalEventDef } = {
+	{ id = "luck_4x", name = "4x LUCK STORM!", luckMult = 4, sellMult = 1, smeltMult = 1, heatMult = 1 },
+	{ id = "sell_2x", name = "2x GLASS MARKET BOOM!", luckMult = 1, sellMult = 2, smeltMult = 1, heatMult = 1 },
+	{ id = "smelt_2x", name = "2x TURBO FURNACE!", luckMult = 1, sellMult = 1, smeltMult = 2, heatMult = 1 },
+	{ id = "cool_breeze", name = "COOL DESERT BREEZE (50% Heat)!", luckMult = 1, sellMult = 1, smeltMult = 1, heatMult = 0.5 },
+}
+local activeGlobalEvent: GlobalEventDef? = nil
+local activeEventEndsAt = 0
 
 local function enqueuePhysicsCell(gx: number, gz: number)
 	if gx < 0 or gx >= SaharaConfig.GRID_X or gz < 0 or gz >= SaharaConfig.GRID_Z then
@@ -170,7 +190,7 @@ local function getRobuxSmeltMult(state: PlayerState): number
 end
 
 local function getMaxRelicSlots(state: PlayerState): number
-	return 1 + math.clamp(state.coinRelicSlots, 0, 3) + math.clamp(state.robuxRelicSlots, 0, 2)
+	return 1 + math.clamp(state.coinRelicSlots, 0, 3) + math.clamp(state.robuxRelicSlots, 0, 2) + (if state.isVip then 1 else 0)
 end
 
 local function getRelicTotals(state: PlayerState)
@@ -210,7 +230,8 @@ local function getEffectiveMaxCarry(state: PlayerState): number
 		end
 	end
 	local totals = getRelicTotals(state)
-	return math.max(1, math.round(base * (1 + totals.carryPct)))
+	local vipMult = if state.isVip then 1.25 else 1
+	return math.max(1, math.round(base * (1 + totals.carryPct) * vipMult))
 end
 
 local function getEffectiveScoopPower(state: PlayerState): number
@@ -244,7 +265,8 @@ local function getEffectiveSmeltMult(state: PlayerState): number
 	local base = getUpgradeValue(state, "FurnaceSpeed")
 	local totals = getRelicTotals(state)
 	local prestigeBonus = state.prestige * 0.25
-	return math.max(0.1, base * getRobuxSmeltMult(state) * (1 + prestigeBonus) * (1 + totals.smeltPct))
+	local eventMult = if activeGlobalEvent then activeGlobalEvent.smeltMult else 1
+	return math.max(0.1, base * getRobuxSmeltMult(state) * (1 + prestigeBonus) * (1 + totals.smeltPct) * eventMult)
 end
 
 function SaharaService.GetCoinMultiplier(player: Player): number
@@ -254,8 +276,9 @@ function SaharaService.GetCoinMultiplier(player: Player): number
 	end
 	local prestigeMult = 1 + state.prestige * SaharaConfig.PRESTIGE_BONUS_PER_LEVEL
 	local friendMult = 1 + math.min(4, state.friendCount) * 0.15
+	local vipMult = if state.isVip then 1.5 else 1
 	local totals = getRelicTotals(state)
-	return prestigeMult * friendMult * (1 + totals.sellPct)
+	return prestigeMult * friendMult * vipMult * (1 + totals.sellPct)
 end
 
 local function updatePrestigeBadge(player: Player)
@@ -266,7 +289,7 @@ local function updatePrestigeBadge(player: Player)
 		return
 	end
 	local existing = head:FindFirstChild("PrestigeBadge")
-	if state.prestige <= 0 then
+	if state.prestige <= 0 and not state.isVip then
 		if existing then
 			existing:Destroy()
 		end
@@ -298,7 +321,13 @@ local function updatePrestigeBadge(player: Player)
 	end
 	local label = bb:FindFirstChild("Label") :: TextLabel?
 	if label then
-		label.Text = string.format("[P%d]", state.prestige)
+		if state.isVip and state.prestige > 0 then
+			label.Text = string.format("[VIP] [P%d]", state.prestige)
+		elseif state.isVip then
+			label.Text = "[VIP]"
+		else
+			label.Text = string.format("[P%d]", state.prestige)
+		end
 	end
 end
 
@@ -361,7 +390,7 @@ local function updateWalkSpeed(player: Player)
 			rawSpeed = math.max(rawSpeed, veh.speed)
 		end
 	end
-	local baseSpeed = rawSpeed * (1 + totals.walkSpeedPct)
+	local baseSpeed = rawSpeed * (1 + totals.walkSpeedPct) * (if state.isVip then 1.25 else 1)
 	local maxCarry = math.max(1, getEffectiveMaxCarry(state))
 	local fillRatio = math.clamp(state.carriedGrains / maxCarry, 0, 1)
 	local weightPenalty = fillRatio * 0.21
@@ -681,6 +710,9 @@ local function pushPlayerStats(player: Player)
 		ownedVehicles = state.ownedVehicles,
 		equippedVehicleId = state.equippedVehicleId,
 		inVehicle = state.inVehicle,
+		isVip = state.isVip,
+		robuxLuckLevel = state.robuxLuckLevel,
+		robuxGlassPriceLevel = state.robuxGlassPriceLevel,
 		toolName = UpgradeConfig.GetToolById(state.equippedToolId).name,
 		containerName = getUpgradeLabel(state, "MaxCarry"),
 		heat = state.heat,
@@ -891,7 +923,9 @@ local function buildShopStand(basecampFolder: Folder, standPos: Vector3)
 			end
 			local mult = SaharaService.GetCoinMultiplier(player)
 			local sellBonus = getUpgradeValue(state, "GlassSellBonus")
-			state.coins += math.max(1, math.round(totalValue * mult * sellBonus))
+			local robuxPriceMult = 1 + 0.35 * state.robuxGlassPriceLevel
+			local eventSellMult = if activeGlobalEvent then activeGlobalEvent.sellMult else 1
+			state.coins += math.max(1, math.round(totalValue * mult * sellBonus * robuxPriceMult * eventSellMult))
 			table.clear(state.carriedPanels)
 			pushPlayerStats(player)
 		end
@@ -1540,6 +1574,8 @@ function SaharaService.ApplySavedData(player: Player, data: { [string]: any })
 	if typeof(data.equippedVehicleId) == "string" and state.ownedVehicles[data.equippedVehicleId] then
 		state.equippedVehicleId = data.equippedVehicleId
 	end
+	state.robuxLuckLevel = math.clamp(data.robuxLuckLevel or 0, 0, 5)
+	state.robuxGlassPriceLevel = math.clamp(data.robuxGlassPriceLevel or 0, 0, 5)
 	if typeof(data.discoveredRelics) == "table" then
 		state.discoveredRelics = data.discoveredRelics
 	end
@@ -1569,6 +1605,8 @@ function SaharaService.ExportPlayerData(player: Player): { [string]: any }?
 		toolLevels = state.toolLevels,
 		ownedVehicles = state.ownedVehicles,
 		equippedVehicleId = state.equippedVehicleId,
+		robuxLuckLevel = state.robuxLuckLevel,
+		robuxGlassPriceLevel = state.robuxGlassPriceLevel,
 		discoveredRelics = state.discoveredRelics,
 		equippedRelics = state.equippedRelics,
 		coinRelicSlots = state.coinRelicSlots,
@@ -1610,6 +1648,29 @@ function SaharaService.SetRobuxRelicSlots(player: Player, slots: number)
 		state.robuxRelicSlots = math.clamp(slots, 0, 2)
 		pushPlayerStats(player)
 	end
+end
+
+function SaharaService.SetIsVip(player: Player, isVip: boolean)
+	local state = playerStates[player]
+	if state then
+		state.isVip = isVip
+		updatePrestigeBadge(player)
+		updateWalkSpeed(player)
+		pushPlayerStats(player)
+	end
+end
+
+function SaharaService.AddRobuxBoostLevel(player: Player, boostId: string)
+	local state = playerStates[player]
+	if not state then
+		return
+	end
+	if boostId == "luck_boost" then
+		state.robuxLuckLevel = math.clamp(state.robuxLuckLevel + 1, 0, 5)
+	elseif boostId == "glass_price_boost" then
+		state.robuxGlassPriceLevel = math.clamp(state.robuxGlassPriceLevel + 1, 0, 5)
+	end
+	pushPlayerStats(player)
 end
 
 function SaharaService.SetSmeltBoostMultiplier(player: Player, mult: number)
@@ -1717,6 +1778,9 @@ function SaharaService.Init()
 				ownedVehicles = {},
 				equippedVehicleId = nil,
 				inVehicle = false,
+				isVip = false,
+				robuxLuckLevel = 0,
+				robuxGlassPriceLevel = 0,
 				upgrades = {
 					MaxCarry = 1,
 					WalkSpeed = 1,
@@ -1733,6 +1797,13 @@ function SaharaService.Init()
 		task.defer(function()
 			pushPlayerStats(player)
 			pushSaharaProgress(player)
+			if activeGlobalEvent then
+				remotes.GlobalEventUpdated:FireClient(player, {
+					id = activeGlobalEvent.id,
+					name = activeGlobalEvent.name,
+					remaining = math.max(0, math.ceil(activeEventEndsAt - os.clock())),
+				})
+			end
 		end)
 	end
 
@@ -1871,7 +1942,9 @@ function SaharaService.Init()
 			state.carriedGrains += totalTaken
 			state.totalGrains += totalTaken
 			if target.golden then
-				state.coins += math.max(1, math.round(3 * SaharaService.GetCoinMultiplier(player)))
+				local eventLuck = if activeGlobalEvent then activeGlobalEvent.luckMult else 1
+				local luckMult = (1 + state.robuxLuckLevel * 0.25) * (if state.isVip then 1.5 else 1) * eventLuck
+				state.coins += math.max(1, math.round(3 * SaharaService.GetCoinMultiplier(player) * luckMult))
 			end
 			updateCarryContainerVisual(player)
 			updateWalkSpeed(player)
@@ -2228,7 +2301,8 @@ function SaharaService.Init()
 						local totals = getRelicTotals(state)
 						local resist = math.min(0.75, (canteenLvl - 1) * 0.1 + totals.heatResistPct)
 						local vehMult = if state.inVehicle then SaharaConfig.VEHICLE_HEAT_MULT else 1
-						state.heat = math.min(100, state.heat + SaharaConfig.HEAT_GAIN_PER_SEC * 0.25 * (1 - resist) * vehMult)
+						local eventHeat = if activeGlobalEvent then activeGlobalEvent.heatMult else 1
+						state.heat = math.min(100, state.heat + SaharaConfig.HEAT_GAIN_PER_SEC * 0.25 * (1 - resist) * vehMult * eventHeat)
 						if state.heat >= 100 then
 							state.heat = 0
 							state.carriedGrains = 0
@@ -2275,7 +2349,8 @@ function SaharaService.Init()
 					active.elapsed += 0.2
 					if active.elapsed >= active.duration then
 						local tier = GlassConfig.GetTierById(active.tierId)
-						local rarity = GlassConfig.RollRarity(getUpgradeValue(state, "FurnaceTier"))
+						local luckBonus = state.robuxLuckLevel + (if state.isVip then 2 else 0) + (if activeGlobalEvent and activeGlobalEvent.luckMult > 1 then 3 else 0)
+						local rarity = GlassConfig.RollRarity(getUpgradeValue(state, "FurnaceTier") + luckBonus)
 						local basePrice = getUpgradeValue(state, "GlassValue")
 						local panelValue = math.max(1, math.round(active.sand * basePrice * tier.valueMult * rarity.valueMult))
 						local panelId = state.nextPanelId
@@ -2297,6 +2372,31 @@ function SaharaService.Init()
 					end
 				end
 			end
+		end
+	end)
+
+	-- Server-wide Random Events loop (4x Luck, 2x Glass Sell, 2x Furnace, Cool Breeze)
+	task.spawn(function()
+		task.wait(45)
+		while true do
+			local ev = GLOBAL_EVENTS[math.random(1, #GLOBAL_EVENTS)]
+			local duration = 90
+			activeGlobalEvent = ev
+			activeEventEndsAt = os.clock() + duration
+			remotes.GlobalEventUpdated:FireAllClients({
+				id = ev.id,
+				name = ev.name,
+				remaining = duration,
+			})
+			for p, st in pairs(playerStates) do
+				if st.inSahara then
+					remotes.NotifyToast:FireClient(p, "RANDOM EVENT: " .. ev.name .. " (90s)")
+				end
+			end
+			task.wait(duration)
+			activeGlobalEvent = nil
+			remotes.GlobalEventUpdated:FireAllClients(nil)
+			task.wait(math.random(150, 210))
 		end
 	end)
 
