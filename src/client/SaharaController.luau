@@ -1918,7 +1918,7 @@ function SaharaController.Init()
 		if shopModal.Visible then
 			local char = localPlayer.Character
 			local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
-			if not hrp or (hrp.Position - SaharaConfig.SHOP_STAND_POS).Magnitude > 18 then
+			if not hrp or (hrp.Position - SaharaConfig.SHOP_STAND_POS).Magnitude > 30 then
 				shopModal.Visible = false
 			end
 		end

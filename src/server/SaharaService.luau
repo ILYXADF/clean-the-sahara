@@ -635,76 +635,60 @@ local function refreshCapsAround(gx: number, gz: number)
 	updateSmoothCap(gx, gz + 1)
 end
 
-local function buildShopStand(basecampFolder: Folder, standPos: Vector3)
-	local standFolder = Instance.new("Folder")
-	standFolder.Name = "ShopStand"
-	standFolder.Parent = basecampFolder
+local function buildStallFrame(parent: Folder, name: string, pos: Vector3, stripeA: Color3, stripeB: Color3, signText: string, signColor: Color3): Part
+	local stall = Instance.new("Folder")
+	stall.Name = name
+	stall.Parent = parent
 
-	-- Wooden counter
 	local counter = makePart({
 		name = "Counter",
-		size = Vector3.new(8, 3.2, 4),
-		position = standPos + Vector3.new(0, 1.6, 0),
+		size = Vector3.new(8.5, 3.2, 4.2),
+		position = pos + Vector3.new(0, 1.6, 0),
 		color = Color3.fromRGB(132, 86, 48),
 		material = Enum.Material.WoodPlanks,
-		parent = standFolder,
+		parent = stall,
 	})
-
-	-- Countertop trim
 	makePart({
 		name = "CounterTop",
-		size = Vector3.new(8.6, 0.4, 4.6),
-		position = standPos + Vector3.new(0, 3.4, 0),
+		size = Vector3.new(9.1, 0.4, 4.8),
+		position = pos + Vector3.new(0, 3.4, 0),
 		color = Color3.fromRGB(178, 128, 76),
 		material = Enum.Material.Wood,
-		parent = standFolder,
+		parent = stall,
 	})
-
-	-- 4 support posts
-	local postOffsets = {
-		Vector3.new(-3.6, 5.2, -1.6),
-		Vector3.new(3.6, 5.2, -1.6),
-		Vector3.new(-3.6, 5.2, 1.6),
-		Vector3.new(3.6, 5.2, 1.6),
-	}
-	for i, offset in ipairs(postOffsets) do
+	for i, offset in ipairs({
+		Vector3.new(-3.9, 5.2, -1.7),
+		Vector3.new(3.9, 5.2, -1.7),
+		Vector3.new(-3.9, 5.2, 1.7),
+		Vector3.new(3.9, 5.2, 1.7),
+	}) do
 		makePart({
 			name = "Post_" .. tostring(i),
 			size = Vector3.new(0.5, 7, 0.5),
-			position = standPos + offset,
+			position = pos + offset,
 			color = Color3.fromRGB(110, 72, 40),
 			material = Enum.Material.Wood,
-			parent = standFolder,
+			parent = stall,
 		})
 	end
-
-	-- Striped canopy roof
-	local stripeColors = {
-		Color3.fromRGB(230, 88, 62),
-		Color3.fromRGB(250, 240, 215),
-		Color3.fromRGB(230, 88, 62),
-		Color3.fromRGB(250, 240, 215),
-	}
-	for i, col in ipairs(stripeColors) do
-		local xOff = -3.15 + (i - 1) * 2.1
+	for i, col in ipairs({ stripeA, stripeB, stripeA, stripeB }) do
+		local xOff = -3.3 + (i - 1) * 2.2
 		makePart({
 			name = "Canopy_" .. tostring(i),
-			size = Vector3.new(2.1, 0.45, 5.4),
-			position = standPos + Vector3.new(xOff, 8.9, 0),
+			size = Vector3.new(2.2, 0.45, 5.6),
+			position = pos + Vector3.new(xOff, 8.9, 0),
 			color = col,
 			material = Enum.Material.Fabric,
-			parent = standFolder,
+			parent = stall,
 		})
 	end
-
-	-- Sign facing south/north on the canopy front
 	local signPart = makePart({
-		name = "ShopSign",
-		size = Vector3.new(7.6, 1.6, 0.3),
-		position = standPos + Vector3.new(0, 7.6, -1.8),
-		color = Color3.fromRGB(44, 34, 24),
+		name = "StallSign",
+		size = Vector3.new(8.2, 1.6, 0.3),
+		position = pos + Vector3.new(0, 7.6, -1.9),
+		color = Color3.fromRGB(40, 32, 24),
 		material = Enum.Material.Wood,
-		parent = standFolder,
+		parent = stall,
 	})
 	for _, face in ipairs({ Enum.NormalId.Front, Enum.NormalId.Back }) do
 		local gui = Instance.new("SurfaceGui")
@@ -714,51 +698,43 @@ local function buildShopStand(basecampFolder: Folder, standPos: Vector3)
 		label.Size = UDim2.fromScale(1, 1)
 		label.BackgroundTransparency = 1
 		label.Font = Enum.Font.GothamBlack
-		label.Text = "UPGRADE SHOP — PRESS [E]"
-		label.TextColor3 = Color3.fromRGB(255, 224, 128)
+		label.Text = signText
+		label.TextColor3 = signColor
 		label.TextScaled = true
 		label.Parent = gui
 	end
-
 	local light = Instance.new("PointLight")
-	light.Color = Color3.fromRGB(255, 218, 130)
+	light.Color = signColor
 	light.Brightness = 2
-	light.Range = 20
+	light.Range = 22
 	light.Parent = counter
+	return counter
+end
 
-	-- Upgrade Shop Counter prompt (right side of counter)
-	local upgradePad = makePart({
-		name = "UpgradeCounterPad",
-		size = Vector3.new(2.2, 0.3, 1.4),
-		position = standPos + Vector3.new(2.4, 3.7, 0),
-		color = Color3.fromRGB(245, 198, 72),
-		material = Enum.Material.Neon,
-		canCollide = false,
-		parent = standFolder,
-	})
+local function buildShopStand(basecampFolder: Folder, standPos: Vector3)
+	local standFolder = Instance.new("Folder")
+	standFolder.Name = "ShopStand"
+	standFolder.Parent = basecampFolder
 
-	local prompt = Instance.new("ProximityPrompt")
-	prompt.Name = "OpenShopPrompt"
-	prompt.KeyboardKeyCode = Enum.KeyCode.E
-	prompt.ActionText = "Open Upgrades"
-	prompt.ObjectText = "Upgrade Shop"
-	prompt.HoldDuration = 0
-	prompt.MaxActivationDistance = 10
-	prompt.RequiresLineOfSight = false
-	prompt.Parent = upgradePad
+	-- STALL 1: Glass Market Stall (Separate Selling Stall)
+	local marketPos = standPos + Vector3.new(-1, 0, 0)
+	buildStallFrame(
+		standFolder,
+		"GlassMarketStall",
+		marketPos,
+		Color3.fromRGB(52, 186, 214),
+		Color3.fromRGB(250, 240, 215),
+		"GLASS MARKET — SELL GLASS [E]",
+		Color3.fromRGB(128, 245, 255)
+	)
+	-- Decorative tinted glass display panes on Market counter
+	makePart({ name = "DisplayPaneA", size = Vector3.new(1.3, 1.1, 0.2), position = marketPos + Vector3.new(2.2, 4.15, 0.5), color = Color3.fromRGB(92, 235, 148), material = Enum.Material.Glass, parent = standFolder })
+	makePart({ name = "DisplayPaneB", size = Vector3.new(1.3, 1.4, 0.2), position = marketPos + Vector3.new(3.2, 4.3, -0.3), color = Color3.fromRGB(186, 108, 255), material = Enum.Material.Glass, parent = standFolder })
 
-	prompt.Triggered:Connect(function(player: Player)
-		local state = playerStates[player]
-		if state and state.inSahara then
-			remotes.OpenShop:FireClient(player)
-		end
-	end)
-
-	-- Glass Sell Counter (left side of counter)
 	local sellTray = makePart({
 		name = "SellTray",
-		size = Vector3.new(2.4, 0.3, 1.6),
-		position = standPos + Vector3.new(-2.4, 3.7, 0),
+		size = Vector3.new(2.8, 0.3, 1.8),
+		position = marketPos + Vector3.new(-1.2, 3.7, 0),
 		color = Color3.fromRGB(92, 232, 255),
 		material = Enum.Material.Neon,
 		canCollide = false,
@@ -767,8 +743,8 @@ local function buildShopStand(basecampFolder: Folder, standPos: Vector3)
 	local sellPrompt = Instance.new("ProximityPrompt")
 	sellPrompt.Name = "SellGlassPrompt"
 	sellPrompt.KeyboardKeyCode = Enum.KeyCode.E
-	sellPrompt.ActionText = "Sell Glass"
-	sellPrompt.ObjectText = "Sell Counter"
+	sellPrompt.ActionText = "Sell Glass Panels"
+	sellPrompt.ObjectText = "Glass Market"
 	sellPrompt.HoldDuration = 0
 	sellPrompt.MaxActivationDistance = 10
 	sellPrompt.RequiresLineOfSight = false
@@ -788,15 +764,56 @@ local function buildShopStand(basecampFolder: Folder, standPos: Vector3)
 		end
 	end)
 
-	-- Conveyor Belt connecting Furnace (-15) to Shop Stand (0)
+	-- STALL 2: Tool & Upgrade Shop Stall (Separate Upgrade Stall)
+	local upgradeStallPos = standPos + Vector3.new(12, 0, 0)
+	buildStallFrame(
+		standFolder,
+		"UpgradeShopStall",
+		upgradeStallPos,
+		Color3.fromRGB(230, 88, 62),
+		Color3.fromRGB(250, 240, 215),
+		"TOOL & UPGRADE SHOP — [E]",
+		Color3.fromRGB(255, 224, 128)
+	)
+	-- Decorative miniature shovel prop on Upgrade counter
+	makePart({ name = "PropHandle", size = Vector3.new(0.2, 0.2, 2.0), position = upgradeStallPos + Vector3.new(-2.4, 3.85, 0), color = Color3.fromRGB(132, 86, 48), material = Enum.Material.Wood, parent = standFolder })
+	makePart({ name = "PropBlade", size = Vector3.new(0.8, 0.15, 0.9), position = upgradeStallPos + Vector3.new(-2.4, 3.85, -1.2), color = Color3.fromRGB(245, 198, 72), material = Enum.Material.Metal, parent = standFolder })
+
+	local upgradePad = makePart({
+		name = "UpgradeCounterPad",
+		size = Vector3.new(2.8, 0.3, 1.8),
+		position = upgradeStallPos + Vector3.new(1.2, 3.7, 0),
+		color = Color3.fromRGB(245, 198, 72),
+		material = Enum.Material.Neon,
+		canCollide = false,
+		parent = standFolder,
+	})
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "OpenShopPrompt"
+	prompt.KeyboardKeyCode = Enum.KeyCode.E
+	prompt.ActionText = "Open Upgrades & Store"
+	prompt.ObjectText = "Tool & Upgrade Shop"
+	prompt.HoldDuration = 0
+	prompt.MaxActivationDistance = 10
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = upgradePad
+
+	prompt.Triggered:Connect(function(player: Player)
+		local state = playerStates[player]
+		if state and state.inSahara then
+			remotes.OpenShop:FireClient(player)
+		end
+	end)
+
+	-- Conveyor Belt connecting Sahara Furnace (-17) to Glass Market Stall (-3)
 	local conveyorFolder = Instance.new("Folder")
 	conveyorFolder.Name = "ConveyorBelt"
 	conveyorFolder.Parent = standFolder
 
 	local beltFrame = makePart({
 		name = "BeltFrame",
-		size = Vector3.new(12.6, 1.1, 3.2),
-		position = standPos + Vector3.new(-8.5, 0.55, 0),
+		size = Vector3.new(12.6, 1.1, 3.4),
+		position = standPos + Vector3.new(-10.0, 0.55, 0),
 		color = Color3.fromRGB(54, 58, 64),
 		material = Enum.Material.Metal,
 		parent = conveyorFolder,
@@ -804,14 +821,16 @@ local function buildShopStand(basecampFolder: Folder, standPos: Vector3)
 	makePart({
 		name = "BeltSurface",
 		size = Vector3.new(12.2, 0.16, 2.5),
-		position = standPos + Vector3.new(-8.5, 1.16, 0),
+		position = standPos + Vector3.new(-10.0, 1.16, 0),
 		color = Color3.fromRGB(36, 38, 42),
 		material = Enum.Material.DiamondPlate,
 		parent = conveyorFolder,
 	})
+	makePart({ name = "RailNorth", size = Vector3.new(12.6, 0.45, 0.25), position = standPos + Vector3.new(-10.0, 1.32, -1.55), color = Color3.fromRGB(235, 178, 56), material = Enum.Material.Metal, parent = conveyorFolder })
+	makePart({ name = "RailSouth", size = Vector3.new(12.6, 0.45, 0.25), position = standPos + Vector3.new(-10.0, 1.32, 1.55), color = Color3.fromRGB(235, 178, 56), material = Enum.Material.Metal, parent = conveyorFolder })
 
 	for slotIdx = 1, GlassConfig.MAX_CONVEYOR_PANELS do
-		local slotX = -13.2 + (slotIdx - 1) * 2.35
+		local slotX = -14.7 + (slotIdx - 1) * 2.35
 		makePart({
 			name = "ConveyorSlot_" .. tostring(slotIdx),
 			size = Vector3.new(1.9, 0.08, 2.1),
@@ -844,32 +863,56 @@ local function buildShopStand(basecampFolder: Folder, standPos: Vector3)
 		end
 	end)
 
-	-- Sahara Furnace beside the Conveyor Belt
-	local furnacePos = standPos + Vector3.new(-16.5, 0, 0)
+	-- Upgraded Sahara Furnace at (-17, 0, 0)
+	local furnacePos = standPos + Vector3.new(-17.5, 0, 0)
 	local furnaceFolder = Instance.new("Folder")
 	furnaceFolder.Name = "SaharaFurnace"
 	furnaceFolder.Parent = standFolder
 
 	local kilnBase = makePart({
 		name = "KilnBase",
-		size = Vector3.new(5.5, 4.5, 5.5),
-		position = furnacePos + Vector3.new(0, 2.25, 0),
-		color = Color3.fromRGB(72, 62, 56),
+		size = Vector3.new(6.2, 4.8, 6.2),
+		position = furnacePos + Vector3.new(0, 2.4, 0),
+		color = Color3.fromRGB(64, 56, 52),
+		material = Enum.Material.Slate,
+		parent = furnaceFolder,
+	})
+	makePart({
+		name = "IronBandLower",
+		size = Vector3.new(6.5, 0.4, 6.5),
+		position = furnacePos + Vector3.new(0, 1.0, 0),
+		color = Color3.fromRGB(42, 44, 48),
+		material = Enum.Material.Metal,
+		parent = furnaceFolder,
+	})
+	makePart({
+		name = "IronBandUpper",
+		size = Vector3.new(6.5, 0.4, 6.5),
+		position = furnacePos + Vector3.new(0, 4.2, 0),
+		color = Color3.fromRGB(42, 44, 48),
+		material = Enum.Material.Metal,
+		parent = furnaceFolder,
+	})
+	makePart({
+		name = "KilnCap",
+		size = Vector3.new(4.8, 1.4, 4.8),
+		position = furnacePos + Vector3.new(0, 5.5, 0),
+		color = Color3.fromRGB(76, 66, 60),
 		material = Enum.Material.Slate,
 		parent = furnaceFolder,
 	})
 	makePart({
 		name = "KilnChimney",
-		size = Vector3.new(2.2, 4.0, 2.2),
-		position = furnacePos + Vector3.new(0, 6.5, 0),
-		color = Color3.fromRGB(58, 50, 46),
-		material = Enum.Material.Slate,
+		size = Vector3.new(2.4, 4.6, 2.4),
+		position = furnacePos + Vector3.new(0, 8.5, 0),
+		color = Color3.fromRGB(48, 44, 42),
+		material = Enum.Material.Metal,
 		parent = furnaceFolder,
 	})
 	local fireChamber = makePart({
 		name = "FireChamber",
-		size = Vector3.new(2.6, 2.0, 0.5),
-		position = furnacePos + Vector3.new(0, 1.5, -2.6),
+		size = Vector3.new(3.0, 2.4, 0.5),
+		position = furnacePos + Vector3.new(0, 1.8, -3.0),
 		color = Color3.fromRGB(255, 118, 36),
 		material = Enum.Material.Neon,
 		canCollide = false,
@@ -877,33 +920,33 @@ local function buildShopStand(basecampFolder: Folder, standPos: Vector3)
 	})
 	local furnaceLight = Instance.new("PointLight")
 	furnaceLight.Color = Color3.fromRGB(255, 138, 48)
-	furnaceLight.Brightness = 2.5
-	furnaceLight.Range = 22
+	furnaceLight.Brightness = 2.8
+	furnaceLight.Range = 24
 	furnaceLight.Parent = fireChamber
 
 	local embers = Instance.new("ParticleEmitter")
 	embers.Color = ColorSequence.new(Color3.fromRGB(255, 160, 45))
 	embers.Size = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.35),
+		NumberSequenceKeypoint.new(0, 0.4),
 		NumberSequenceKeypoint.new(1, 0),
 	})
-	embers.Lifetime = NumberRange.new(0.8, 1.4)
-	embers.Rate = 12
-	embers.Speed = NumberRange.new(2, 5)
+	embers.Lifetime = NumberRange.new(0.8, 1.5)
+	embers.Rate = 14
+	embers.Speed = NumberRange.new(2, 6)
 	embers.EmissionDirection = Enum.NormalId.Top
 	embers.Parent = fireChamber
 
 	local furnaceBillboard = Instance.new("BillboardGui")
-	furnaceBillboard.Size = UDim2.fromOffset(230, 54)
-	furnaceBillboard.StudsOffset = Vector3.new(0, 7.5, 0)
-	furnaceBillboard.MaxDistance = 65
+	furnaceBillboard.Size = UDim2.fromOffset(250, 54)
+	furnaceBillboard.StudsOffset = Vector3.new(0, 9.5, 0)
+	furnaceBillboard.MaxDistance = 70
 	furnaceBillboard.Parent = kilnBase
 	local furnaceLabel = Instance.new("TextLabel")
 	furnaceLabel.Size = UDim2.fromScale(1, 1)
 	furnaceLabel.BackgroundColor3 = Color3.fromRGB(24, 20, 16)
 	furnaceLabel.BackgroundTransparency = 0.2
 	furnaceLabel.Font = Enum.Font.GothamBlack
-	furnaceLabel.Text = "SAHARA FURNACE — [E] DEPOSIT SAND BATCH"
+	furnaceLabel.Text = "SAHARA FURNACE — [E] DEPOSIT"
 	furnaceLabel.TextColor3 = Color3.fromRGB(255, 186, 92)
 	furnaceLabel.TextScaled = true
 	furnaceLabel.Parent = furnaceBillboard
@@ -936,21 +979,41 @@ local function buildShopStand(basecampFolder: Folder, standPos: Vector3)
 		end
 	end)
 
-	-- Auto-Deposit Zone pad in front of Sahara Furnace
-	computedDepositPos = furnacePos + Vector3.new(0, 0, -6.5)
-	makePart({
+	-- Clearly Marked Auto-Deposit Zone in front of Sahara Furnace
+	computedDepositPos = furnacePos + Vector3.new(0, 0, -7.2)
+	local depPad = makePart({
 		name = "DepositZonePad",
-		size = Vector3.new(8, 0.25, 8),
+		size = Vector3.new(8.5, 0.25, 8.5),
 		position = computedDepositPos + Vector3.new(0, 0.14, 0),
 		color = Color3.fromRGB(255, 188, 56),
 		material = Enum.Material.Neon,
 		canCollide = false,
 		parent = furnaceFolder,
 	})
+	for _, bOff in ipairs({ Vector3.new(-4, 1.2, -4), Vector3.new(4, 1.2, -4), Vector3.new(-4, 1.2, 4), Vector3.new(4, 1.2, 4) }) do
+		makePart({
+			name = "DepositBollard",
+			size = Vector3.new(0.45, 2.4, 0.45),
+			position = computedDepositPos + bOff,
+			color = Color3.fromRGB(255, 214, 72),
+			material = Enum.Material.Neon,
+			canCollide = false,
+			parent = furnaceFolder,
+		})
+	end
+	local depMotes = Instance.new("ParticleEmitter")
+	depMotes.Color = ColorSequence.new(Color3.fromRGB(255, 224, 96))
+	depMotes.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.3), NumberSequenceKeypoint.new(1, 0) })
+	depMotes.Lifetime = NumberRange.new(1.0, 1.6)
+	depMotes.Rate = 10
+	depMotes.Speed = NumberRange.new(2, 4)
+	depMotes.EmissionDirection = Enum.NormalId.Top
+	depMotes.Parent = depPad
+
 	local depSign = makePart({
 		name = "DepositZoneSign",
-		size = Vector3.new(8, 1.6, 0.3),
-		position = computedDepositPos + Vector3.new(0, 5.2, -3.6),
+		size = Vector3.new(8.8, 1.8, 0.3),
+		position = computedDepositPos + Vector3.new(0, 5.4, -4.0),
 		color = Color3.fromRGB(36, 28, 20),
 		material = Enum.Material.Wood,
 		parent = furnaceFolder,
@@ -963,7 +1026,7 @@ local function buildShopStand(basecampFolder: Folder, standPos: Vector3)
 		lbl.Size = UDim2.fromScale(1, 1)
 		lbl.BackgroundTransparency = 1
 		lbl.Font = Enum.Font.GothamBlack
-		lbl.Text = "AUTO-DEPOSIT ZONE (BUCKETS / SACKS / ROLLER)"
+		lbl.Text = "AUTO-DEPOSIT ZONE — BRING BUCKET / SACK / ROLLER HERE"
 		lbl.TextColor3 = Color3.fromRGB(255, 224, 110)
 		lbl.TextScaled = true
 		lbl.Parent = gui
