@@ -9,6 +9,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local LobbyConfig = require(Shared:WaitForChild("Config"):WaitForChild("LobbyConfig"))
 local SaharaConfig = require(Shared:WaitForChild("Config"):WaitForChild("SaharaConfig"))
 local UpgradeConfig = require(Shared:WaitForChild("Config"):WaitForChild("UpgradeConfig"))
+local GlassConfig = require(Shared:WaitForChild("Config"):WaitForChild("GlassConfig"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 
 type TileData = {
@@ -25,16 +26,37 @@ type TileData = {
 	protected: boolean,
 }
 
-type PlayerState = {
+export type GlassPanel = {
+	id: number,
+	sand: number,
+	tierId: string,
+	value: number,
+}
+
+export type SmeltJob = {
+	sand: number,
+	tierId: string,
+}
+
+export type ActiveSmelt = {
+	sand: number,
+	tierId: string,
+	elapsed: number,
+	duration: number,
+}
+
+export type PlayerState = {
 	coins: number,
 	carriedGrains: number,
-	carriedGlass: number,
-	furnaceSand: number,
-	furnaceGlass: number,
-	furnaceProgress: number,
+	smeltQueue: { SmeltJob },
+	activeSmelt: ActiveSmelt?,
+	conveyorPanels: { GlassPanel },
+	carriedPanels: { GlassPanel },
 	totalGrains: number,
 	inSahara: boolean,
 	lastScoop: number,
+	robuxSmeltMult: number,
+	nextPanelId: number,
 	upgrades: { [string]: number },
 }
 
@@ -108,17 +130,36 @@ local function getUpgradeValue(state: PlayerState, key: string): number
 	return entry.value
 end
 
+local function getRobuxSmeltMult(state: PlayerState): number
+	return math.max(1, state.robuxSmeltMult)
+end
+
+function SaharaService.GetCoinMultiplier(_player: Player): number
+	return 1
+end
+
 local function pushPlayerStats(player: Player)
 	local state = playerStates[player]
 	if not state then
 		return
 	end
+	local activeInfo: { tierId: string, remaining: number, duration: number }? = nil
+	if state.activeSmelt then
+		activeInfo = {
+			tierId = state.activeSmelt.tierId,
+			remaining = math.max(0, state.activeSmelt.duration - state.activeSmelt.elapsed),
+			duration = state.activeSmelt.duration,
+		}
+	end
 	remotes.PlayerStatsUpdated:FireClient(player, {
 		coins = state.coins,
 		carriedGrains = state.carriedGrains,
-		carriedGlass = state.carriedGlass,
-		furnaceSand = state.furnaceSand,
-		furnaceGlass = state.furnaceGlass,
+		carriedPanels = state.carriedPanels,
+		conveyorPanels = state.conveyorPanels,
+		smeltQueueCount = #state.smeltQueue,
+		activeSmelt = activeInfo,
+		conveyorFull = #state.conveyorPanels >= GlassConfig.MAX_CONVEYOR_PANELS,
+		robuxSmeltMult = getRobuxSmeltMult(state),
 		totalGrains = state.totalGrains,
 		inSahara = state.inSahara,
 		upgrades = state.upgrades,
@@ -341,16 +382,76 @@ local function buildShopStand(basecampFolder: Folder, standPos: Vector3)
 
 	sellPrompt.Triggered:Connect(function(player: Player)
 		local state = playerStates[player]
-		if state and state.inSahara and state.carriedGlass > 0 then
-			local glassPrice = getUpgradeValue(state, "GlassValue")
-			state.coins += state.carriedGlass * glassPrice
-			state.carriedGlass = 0
+		if state and state.inSahara and #state.carriedPanels > 0 then
+			local totalValue = 0
+			for _, panel in ipairs(state.carriedPanels) do
+				totalValue += panel.value
+			end
+			local mult = SaharaService.GetCoinMultiplier(player)
+			state.coins += math.max(1, math.round(totalValue * mult))
+			table.clear(state.carriedPanels)
 			pushPlayerStats(player)
 		end
 	end)
 
-	-- Sahara Furnace beside the Shop Stand
-	local furnacePos = standPos + Vector3.new(-9, 0, 0)
+	-- Conveyor Belt connecting Furnace (-15) to Shop Stand (0)
+	local conveyorFolder = Instance.new("Folder")
+	conveyorFolder.Name = "ConveyorBelt"
+	conveyorFolder.Parent = standFolder
+
+	local beltFrame = makePart({
+		name = "BeltFrame",
+		size = Vector3.new(12.6, 1.1, 3.2),
+		position = standPos + Vector3.new(-8.5, 0.55, 0),
+		color = Color3.fromRGB(54, 58, 64),
+		material = Enum.Material.Metal,
+		parent = conveyorFolder,
+	})
+	makePart({
+		name = "BeltSurface",
+		size = Vector3.new(12.2, 0.16, 2.5),
+		position = standPos + Vector3.new(-8.5, 1.16, 0),
+		color = Color3.fromRGB(36, 38, 42),
+		material = Enum.Material.DiamondPlate,
+		parent = conveyorFolder,
+	})
+
+	for slotIdx = 1, GlassConfig.MAX_CONVEYOR_PANELS do
+		local slotX = -13.2 + (slotIdx - 1) * 2.35
+		makePart({
+			name = "ConveyorSlot_" .. tostring(slotIdx),
+			size = Vector3.new(1.9, 0.08, 2.1),
+			position = standPos + Vector3.new(slotX, 1.26, 0),
+			color = Color3.fromRGB(78, 180, 210),
+			material = Enum.Material.Neon,
+			canCollide = false,
+			parent = conveyorFolder,
+		})
+	end
+
+	local collectPrompt = Instance.new("ProximityPrompt")
+	collectPrompt.Name = "CollectConveyorPrompt"
+	collectPrompt.KeyboardKeyCode = Enum.KeyCode.E
+	collectPrompt.ActionText = "Collect Glass Panels"
+	collectPrompt.ObjectText = "Conveyor (Max 5)"
+	collectPrompt.HoldDuration = 0
+	collectPrompt.MaxActivationDistance = 12
+	collectPrompt.RequiresLineOfSight = false
+	collectPrompt.Parent = beltFrame
+
+	collectPrompt.Triggered:Connect(function(player: Player)
+		local state = playerStates[player]
+		if state and state.inSahara and #state.conveyorPanels > 0 then
+			for _, panel in ipairs(state.conveyorPanels) do
+				table.insert(state.carriedPanels, panel)
+			end
+			table.clear(state.conveyorPanels)
+			pushPlayerStats(player)
+		end
+	end)
+
+	-- Sahara Furnace beside the Conveyor Belt
+	local furnacePos = standPos + Vector3.new(-16.5, 0, 0)
 	local furnaceFolder = Instance.new("Folder")
 	furnaceFolder.Name = "SaharaFurnace"
 	furnaceFolder.Parent = standFolder
@@ -408,7 +509,7 @@ local function buildShopStand(basecampFolder: Folder, standPos: Vector3)
 	furnaceLabel.BackgroundColor3 = Color3.fromRGB(24, 20, 16)
 	furnaceLabel.BackgroundTransparency = 0.2
 	furnaceLabel.Font = Enum.Font.GothamBlack
-	furnaceLabel.Text = "SAHARA FURNACE — [E] SMELT / COLLECT GLASS"
+	furnaceLabel.Text = "SAHARA FURNACE — [E] DEPOSIT SAND BATCH"
 	furnaceLabel.TextColor3 = Color3.fromRGB(255, 186, 92)
 	furnaceLabel.TextScaled = true
 	furnaceLabel.Parent = furnaceBillboard
@@ -416,7 +517,7 @@ local function buildShopStand(basecampFolder: Folder, standPos: Vector3)
 	local furnacePrompt = Instance.new("ProximityPrompt")
 	furnacePrompt.Name = "FurnacePrompt"
 	furnacePrompt.KeyboardKeyCode = Enum.KeyCode.E
-	furnacePrompt.ActionText = "Load Sand / Take Glass"
+	furnacePrompt.ActionText = "Deposit Sand Batch"
 	furnacePrompt.ObjectText = "Sahara Furnace"
 	furnacePrompt.HoldDuration = 0
 	furnacePrompt.MaxActivationDistance = 12
@@ -428,18 +529,14 @@ local function buildShopStand(basecampFolder: Folder, standPos: Vector3)
 		if not state or not state.inSahara then
 			return
 		end
-		local changed = false
-		if state.furnaceGlass > 0 then
-			state.carriedGlass += state.furnaceGlass
-			state.furnaceGlass = 0
-			changed = true
-		end
 		if state.carriedGrains > 0 then
-			state.furnaceSand += state.carriedGrains
+			local sandAmount = state.carriedGrains
 			state.carriedGrains = 0
-			changed = true
-		end
-		if changed then
+			local tier = GlassConfig.GetTierForSand(sandAmount)
+			table.insert(state.smeltQueue, {
+				sand = sandAmount,
+				tierId = tier.id,
+			})
 			pushPlayerStats(player)
 		end
 	end)
@@ -635,6 +732,38 @@ local function applyDamageToTile(tile: TileData, damage: number): number
 	return taken
 end
 
+function SaharaService.GetPlayerState(player: Player): PlayerState?
+	return playerStates[player]
+end
+
+function SaharaService.PushPlayerStats(player: Player)
+	pushPlayerStats(player)
+end
+
+function SaharaService.AddCoins(player: Player, amount: number)
+	local state = playerStates[player]
+	if state and amount > 0 then
+		state.coins += math.round(amount)
+		pushPlayerStats(player)
+	end
+end
+
+function SaharaService.SetSmeltBoostMultiplier(player: Player, mult: number)
+	local state = playerStates[player]
+	if state then
+		state.robuxSmeltMult = math.max(1, mult)
+		if state.activeSmelt then
+			local tier = GlassConfig.GetTierById(state.activeSmelt.tierId)
+			local speedMult = getUpgradeValue(state, "FurnaceSpeed") * getRobuxSmeltMult(state)
+			local newDur = tier.meltTime / math.max(0.1, speedMult)
+			local ratio = math.clamp(state.activeSmelt.elapsed / math.max(0.01, state.activeSmelt.duration), 0, 1)
+			state.activeSmelt.duration = newDur
+			state.activeSmelt.elapsed = ratio * newDur
+		end
+		pushPlayerStats(player)
+	end
+end
+
 function SaharaService.GetSpawnPosition(): Vector3
 	return computedSpawnPos
 end
@@ -673,13 +802,15 @@ function SaharaService.Init()
 			playerStates[player] = {
 				coins = 0,
 				carriedGrains = 0,
-				carriedGlass = 0,
-				furnaceSand = 0,
-				furnaceGlass = 0,
-				furnaceProgress = 0,
+				smeltQueue = {},
+				activeSmelt = nil,
+				conveyorPanels = {},
+				carriedPanels = {},
 				totalGrains = 0,
 				inSahara = false,
 				lastScoop = 0,
+				robuxSmeltMult = 1,
+				nextPanelId = 1,
 				upgrades = {
 					GrainsPerScoop = 1,
 					MaxCarry = 1,
@@ -825,20 +956,48 @@ function SaharaService.Init()
 		pushPlayerStats(player)
 	end)
 
-	-- Furnace smelting loop: converts loaded sand into glass batches
+	-- Furnace smelting loop: converts queued sand batches into sized glass panels on the 5-slot conveyor
 	task.spawn(function()
 		while true do
 			task.wait(0.2)
 			for player, state in pairs(playerStates) do
-				if state.inSahara and state.furnaceSand > 0 then
-					state.furnaceProgress += 0.2
-					local smeltTime = getUpgradeValue(state, "FurnaceSpeed")
-					if state.furnaceProgress >= smeltTime then
-						state.furnaceProgress = 0
-						local batchSize = math.max(5, math.ceil(getUpgradeValue(state, "MaxCarry") * 0.5))
-						local smelted = math.min(state.furnaceSand, batchSize)
-						state.furnaceSand -= smelted
-						state.furnaceGlass += smelted
+				if not state.inSahara then
+					continue
+				end
+				if #state.conveyorPanels >= GlassConfig.MAX_CONVEYOR_PANELS then
+					continue
+				end
+
+				if not state.activeSmelt and #state.smeltQueue > 0 then
+					local job = table.remove(state.smeltQueue, 1) :: SmeltJob
+					local tier = GlassConfig.GetTierById(job.tierId)
+					local speedMult = getUpgradeValue(state, "FurnaceSpeed") * getRobuxSmeltMult(state)
+					local duration = tier.meltTime / math.max(0.1, speedMult)
+					state.activeSmelt = {
+						sand = job.sand,
+						tierId = tier.id,
+						elapsed = 0,
+						duration = duration,
+					}
+					pushPlayerStats(player)
+				elseif state.activeSmelt then
+					local active = state.activeSmelt
+					active.elapsed += 0.2
+					if active.elapsed >= active.duration then
+						local tier = GlassConfig.GetTierById(active.tierId)
+						local basePrice = getUpgradeValue(state, "GlassValue")
+						local panelValue = math.max(1, math.round(active.sand * basePrice * tier.valueMult))
+						local panelId = state.nextPanelId
+						state.nextPanelId += 1
+						table.insert(state.conveyorPanels, {
+							id = panelId,
+							sand = active.sand,
+							tierId = tier.id,
+							value = panelValue,
+						})
+						state.activeSmelt = nil
+						pushPlayerStats(player)
+					else
 						pushPlayerStats(player)
 					end
 				end
