@@ -146,6 +146,8 @@ function RelicService.SpawnRelicsForMap(mapFolder: Folder, gridTiles: { [number]
 				name = def.name,
 				rarity = def.rarity,
 				reward = reward,
+				bonusDesc = def.bonusDesc,
+				color = def.color,
 			})
 			remotes.NotifyToast:FireClient(player, string.format("RELIC UNCOVERED: %s (%s) +%d Coins!", def.name, def.rarity, reward))
 			part:Destroy()

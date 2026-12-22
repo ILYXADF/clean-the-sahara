@@ -29,6 +29,16 @@ local function recomputeSmeltMult(player: Player)
 	if saharaServiceRef then
 		saharaServiceRef.SetSmeltBoostMultiplier(player, bestMult)
 		saharaServiceRef.SetHasUmbrella(player, owned ~= nil and owned["sun_umbrella"] == true)
+		local rSlots = 0
+		if owned and owned["relic_slot_5"] then
+			rSlots += 1
+		end
+		if owned and owned["relic_slot_6"] then
+			rSlots += 1
+		end
+		if saharaServiceRef.SetRobuxRelicSlots then
+			saharaServiceRef.SetRobuxRelicSlots(player, rSlots)
+		end
 	end
 end
 

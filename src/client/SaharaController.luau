@@ -43,6 +43,12 @@ function SaharaController.Init()
 		inShade = true,
 		hasUmbrella = false,
 		discoveredRelics = {} :: { [string]: boolean },
+		equippedRelics = {} :: { string },
+		coinRelicSlots = 0,
+		robuxRelicSlots = 0,
+		maxRelicSlots = 1,
+		effectiveMaxCarry = 1,
+		effectiveScoopPower = 1,
 		totalGrains = 0,
 		upgrades = {
 			GrainsPerScoop = 1,
@@ -342,8 +348,8 @@ function SaharaController.Init()
 	crCorner.Parent = closeRelicsBtn
 
 	local relicsScroll = Instance.new("ScrollingFrame")
-	relicsScroll.Size = UDim2.new(1, -24, 1, -64)
-	relicsScroll.Position = UDim2.fromOffset(12, 52)
+	relicsScroll.Size = UDim2.new(1, -24, 1, -138)
+	relicsScroll.Position = UDim2.fromOffset(12, 126)
 	relicsScroll.BackgroundTransparency = 1
 	relicsScroll.BorderSizePixel = 0
 	relicsScroll.ScrollBarThickness = 6
@@ -352,13 +358,181 @@ function SaharaController.Init()
 	relicsScroll.ZIndex = 15
 	relicsScroll.Parent = relicsModal
 
+	-- Relic Slots Bar inside RelicsModal
+	local relicSlotsLabel = Instance.new("TextLabel")
+	relicSlotsLabel.Size = UDim2.new(1, -24, 0, 22)
+	relicSlotsLabel.Position = UDim2.fromOffset(12, 46)
+	relicSlotsLabel.BackgroundTransparency = 1
+	relicSlotsLabel.Font = Enum.Font.GothamBold
+	relicSlotsLabel.Text = "Equipped: 0 / 1 Slots"
+	relicSlotsLabel.TextColor3 = Color3.fromRGB(255, 226, 140)
+	relicSlotsLabel.TextXAlignment = Enum.TextXAlignment.Left
+	relicSlotsLabel.TextScaled = true
+	relicSlotsLabel.ZIndex = 15
+	relicSlotsLabel.Parent = relicsModal
+
+	local slotBtnRow = Instance.new("Frame")
+	slotBtnRow.Size = UDim2.new(1, -24, 0, 42)
+	slotBtnRow.Position = UDim2.fromOffset(12, 74)
+	slotBtnRow.BackgroundTransparency = 1
+	slotBtnRow.ZIndex = 15
+	slotBtnRow.Parent = relicsModal
+	local slotRowLayout = Instance.new("UIListLayout")
+	slotRowLayout.FillDirection = Enum.FillDirection.Horizontal
+	slotRowLayout.Padding = UDim.new(0, 6)
+	slotRowLayout.Parent = slotBtnRow
+
+	local buyCoinSlotBtn = Instance.new("TextButton")
+	buyCoinSlotBtn.Size = UDim2.new(0.38, -4, 1, 0)
+	buyCoinSlotBtn.BackgroundColor3 = Color3.fromRGB(56, 214, 130)
+	buyCoinSlotBtn.Font = Enum.Font.GothamBlack
+	buyCoinSlotBtn.Text = "+1 SLOT (250c)"
+	buyCoinSlotBtn.TextColor3 = Color3.fromRGB(16, 26, 18)
+	buyCoinSlotBtn.TextScaled = true
+	buyCoinSlotBtn.ZIndex = 16
+	buyCoinSlotBtn.Parent = slotBtnRow
+	local bcsCorner = Instance.new("UICorner")
+	bcsCorner.CornerRadius = UDim.new(0, 8)
+	bcsCorner.Parent = buyCoinSlotBtn
+
+	local buyVipSlot5Btn = Instance.new("TextButton")
+	buyVipSlot5Btn.Size = UDim2.new(0.31, -4, 1, 0)
+	buyVipSlot5Btn.BackgroundColor3 = Color3.fromRGB(245, 152, 54)
+	buyVipSlot5Btn.Font = Enum.Font.GothamBlack
+	buyVipSlot5Btn.Text = "SLOT #5 (99 R$)"
+	buyVipSlot5Btn.TextColor3 = Color3.fromRGB(22, 18, 12)
+	buyVipSlot5Btn.TextScaled = true
+	buyVipSlot5Btn.ZIndex = 16
+	buyVipSlot5Btn.Parent = slotBtnRow
+	local bs5Corner = Instance.new("UICorner")
+	bs5Corner.CornerRadius = UDim.new(0, 8)
+	bs5Corner.Parent = buyVipSlot5Btn
+
+	local buyVipSlot6Btn = Instance.new("TextButton")
+	buyVipSlot6Btn.Size = UDim2.new(0.31, -4, 1, 0)
+	buyVipSlot6Btn.BackgroundColor3 = Color3.fromRGB(245, 152, 54)
+	buyVipSlot6Btn.Font = Enum.Font.GothamBlack
+	buyVipSlot6Btn.Text = "SLOT #6 (199 R$)"
+	buyVipSlot6Btn.TextColor3 = Color3.fromRGB(22, 18, 12)
+	buyVipSlot6Btn.TextScaled = true
+	buyVipSlot6Btn.ZIndex = 16
+	buyVipSlot6Btn.Parent = slotBtnRow
+	local bs6Corner = Instance.new("UICorner")
+	bs6Corner.CornerRadius = UDim.new(0, 8)
+	bs6Corner.Parent = buyVipSlot6Btn
+
+	buyCoinSlotBtn.Activated:Connect(function()
+		remotes.UnlockRelicSlot:FireServer()
+	end)
+	buyVipSlot5Btn.Activated:Connect(function()
+		remotes.BuyGamePass:FireServer("relic_slot_5")
+	end)
+	buyVipSlot6Btn.Activated:Connect(function()
+		remotes.BuyGamePass:FireServer("relic_slot_6")
+	end)
+
+	-- Celebratory "Congratulations, you have found a relic!" Pop-up Modal
+	local relicFoundPopup = Instance.new("Frame")
+	relicFoundPopup.Name = "RelicFoundPopup"
+	relicFoundPopup.Size = UDim2.fromOffset(400, 260)
+	relicFoundPopup.Position = UDim2.fromScale(0.5, 0.5)
+	relicFoundPopup.AnchorPoint = Vector2.new(0.5, 0.5)
+	relicFoundPopup.BackgroundColor3 = Color3.fromRGB(32, 24, 42)
+	relicFoundPopup.Visible = false
+	relicFoundPopup.ZIndex = 35
+	relicFoundPopup.Parent = screenGui
+	local rfpCorner = Instance.new("UICorner")
+	rfpCorner.CornerRadius = UDim.new(0, 14)
+	rfpCorner.Parent = relicFoundPopup
+	local rfpStroke = Instance.new("UIStroke")
+	rfpStroke.Color = Color3.fromRGB(255, 214, 92)
+	rfpStroke.Thickness = 3
+	rfpStroke.Parent = relicFoundPopup
+
+	local rfpHeader = Instance.new("TextLabel")
+	rfpHeader.Size = UDim2.new(1, -24, 0, 38)
+	rfpHeader.Position = UDim2.fromOffset(12, 12)
+	rfpHeader.BackgroundTransparency = 1
+	rfpHeader.Font = Enum.Font.GothamBlack
+	rfpHeader.Text = "Congratulations, you have found a relic!"
+	rfpHeader.TextColor3 = Color3.fromRGB(255, 224, 110)
+	rfpHeader.TextScaled = true
+	rfpHeader.ZIndex = 36
+	rfpHeader.Parent = relicFoundPopup
+
+	local rfpName = Instance.new("TextLabel")
+	rfpName.Size = UDim2.new(1, -24, 0, 36)
+	rfpName.Position = UDim2.fromOffset(12, 56)
+	rfpName.BackgroundTransparency = 1
+	rfpName.Font = Enum.Font.GothamBlack
+	rfpName.Text = ""
+	rfpName.TextColor3 = Color3.new(1, 1, 1)
+	rfpName.TextScaled = true
+	rfpName.ZIndex = 36
+	rfpName.Parent = relicFoundPopup
+
+	local rfpDetails = Instance.new("TextLabel")
+	rfpDetails.Size = UDim2.new(1, -24, 0, 80)
+	rfpDetails.Position = UDim2.fromOffset(12, 98)
+	rfpDetails.BackgroundTransparency = 1
+	rfpDetails.Font = Enum.Font.GothamBold
+	rfpDetails.Text = ""
+	rfpDetails.TextWrapped = true
+	rfpDetails.TextColor3 = Color3.fromRGB(220, 235, 255)
+	rfpDetails.TextScaled = true
+	rfpDetails.ZIndex = 36
+	rfpDetails.Parent = relicFoundPopup
+
+	local lastFoundRelicId = ""
+	local rfpEquipBtn = Instance.new("TextButton")
+	rfpEquipBtn.Size = UDim2.new(0.48, -14, 0, 46)
+	rfpEquipBtn.Position = UDim2.new(0, 14, 1, -60)
+	rfpEquipBtn.BackgroundColor3 = Color3.fromRGB(56, 214, 130)
+	rfpEquipBtn.Font = Enum.Font.GothamBlack
+	rfpEquipBtn.Text = "EQUIP NOW"
+	rfpEquipBtn.TextColor3 = Color3.fromRGB(16, 26, 18)
+	rfpEquipBtn.TextScaled = true
+	rfpEquipBtn.ZIndex = 36
+	rfpEquipBtn.Parent = relicFoundPopup
+	local rfeCorner = Instance.new("UICorner")
+	rfeCorner.CornerRadius = UDim.new(0, 8)
+	rfeCorner.Parent = rfpEquipBtn
+
+	local rfpCloseBtn = Instance.new("TextButton")
+	rfpCloseBtn.Size = UDim2.new(0.48, -14, 0, 46)
+	rfpCloseBtn.Position = UDim2.new(0.52, 0, 1, -60)
+	rfpCloseBtn.BackgroundColor3 = Color3.fromRGB(92, 82, 110)
+	rfpCloseBtn.Font = Enum.Font.GothamBlack
+	rfpCloseBtn.Text = "AWESOME!"
+	rfpCloseBtn.TextColor3 = Color3.new(1, 1, 1)
+	rfpCloseBtn.TextScaled = true
+	rfpCloseBtn.ZIndex = 36
+	rfpCloseBtn.Parent = relicFoundPopup
+	local rfcCorner = Instance.new("UICorner")
+	rfcCorner.CornerRadius = UDim.new(0, 8)
+	rfcCorner.Parent = rfpCloseBtn
+
+	rfpEquipBtn.Activated:Connect(function()
+		if lastFoundRelicId ~= "" then
+			remotes.EquipRelic:FireServer(lastFoundRelicId)
+		end
+		relicFoundPopup.Visible = false
+	end)
+	rfpCloseBtn.Activated:Connect(function()
+		relicFoundPopup.Visible = false
+	end)
+
 	local relicsGrid = Instance.new("UIGridLayout")
 	relicsGrid.CellSize = UDim2.fromOffset(126, 92)
 	relicsGrid.CellPadding = UDim2.fromOffset(8, 8)
 	relicsGrid.SortOrder = Enum.SortOrder.LayoutOrder
 	relicsGrid.Parent = relicsScroll
 
-	local relicCardRefs: { [string]: { title: TextLabel, sub: TextLabel, frame: Frame } } = {}
+	local relicGrid = relicsGrid or relicsScroll:FindFirstChildOfClass("UIGridLayout")
+	if relicGrid then
+		relicGrid.CellSize = UDim2.fromOffset(126, 118)
+	end
+	local relicCardRefs: { [string]: { title: TextLabel, sub: TextLabel, btn: TextButton, frame: Frame } } = {}
 	for idx, relic in ipairs(RelicConfig.RELICS) do
 		local card = Instance.new("Frame")
 		card.LayoutOrder = idx
@@ -370,8 +544,8 @@ function SaharaController.Init()
 		cCorner.Parent = card
 
 		local cTitle = Instance.new("TextLabel")
-		cTitle.Size = UDim2.new(1, -10, 0, 42)
-		cTitle.Position = UDim2.fromOffset(5, 8)
+		cTitle.Size = UDim2.new(1, -10, 0, 32)
+		cTitle.Position = UDim2.fromOffset(5, 6)
 		cTitle.BackgroundTransparency = 1
 		cTitle.Font = Enum.Font.GothamBlack
 		cTitle.Text = "???"
@@ -382,17 +556,50 @@ function SaharaController.Init()
 		cTitle.Parent = card
 
 		local cSub = Instance.new("TextLabel")
-		cSub.Size = UDim2.new(1, -10, 0, 32)
-		cSub.Position = UDim2.fromOffset(5, 52)
+		cSub.Size = UDim2.new(1, -10, 0, 42)
+		cSub.Position = UDim2.fromOffset(5, 38)
 		cSub.BackgroundTransparency = 1
 		cSub.Font = Enum.Font.GothamBold
 		cSub.Text = relic.rarity
+		cSub.TextWrapped = true
 		cSub.TextColor3 = Color3.fromRGB(130, 120, 110)
 		cSub.TextScaled = true
 		cSub.ZIndex = 16
 		cSub.Parent = card
 
-		relicCardRefs[relic.id] = { title = cTitle, sub = cSub, frame = card }
+		local eqBtn = Instance.new("TextButton")
+		eqBtn.Size = UDim2.new(1, -12, 0, 28)
+		eqBtn.Position = UDim2.new(0, 6, 1, -34)
+		eqBtn.BackgroundColor3 = Color3.fromRGB(68, 60, 52)
+		eqBtn.Font = Enum.Font.GothamBlack
+		eqBtn.Text = "LOCKED"
+		eqBtn.TextColor3 = Color3.new(1, 1, 1)
+		eqBtn.TextScaled = true
+		eqBtn.ZIndex = 16
+		eqBtn.Parent = card
+		local eqCorner = Instance.new("UICorner")
+		eqCorner.CornerRadius = UDim.new(0, 6)
+		eqCorner.Parent = eqBtn
+
+		eqBtn.Activated:Connect(function()
+			if playerStats.discoveredRelics[relic.id] ~= true then
+				return
+			end
+			local isEquipped = false
+			for _, id in ipairs(playerStats.equippedRelics) do
+				if id == relic.id then
+					isEquipped = true
+					break
+				end
+			end
+			if isEquipped then
+				remotes.UnequipRelic:FireServer(relic.id)
+			else
+				remotes.EquipRelic:FireServer(relic.id)
+			end
+		end)
+
+		relicCardRefs[relic.id] = { title = cTitle, sub = cSub, btn = eqBtn, frame = card }
 	end
 
 	-- Toast notification banner
@@ -1154,24 +1361,52 @@ function SaharaController.Init()
 	end
 
 	local function refreshRelicsUI()
+		local equippedSet: { [string]: boolean } = {}
+		for _, id in ipairs(playerStats.equippedRelics) do
+			equippedSet[id] = true
+		end
+		relicSlotsLabel.Text = string.format("Equipped: %d / %d Slots (Coin Slots: %d/3 | VIP Slots: %d/2)", #playerStats.equippedRelics, playerStats.maxRelicSlots, playerStats.coinRelicSlots, playerStats.robuxRelicSlots)
+
+		local nextCost = RelicConfig.COIN_SLOT_COSTS[playerStats.coinRelicSlots + 1]
+		if nextCost then
+			buyCoinSlotBtn.Text = string.format("+1 SLOT (%dc)", nextCost)
+			buyCoinSlotBtn.BackgroundColor3 = if playerStats.coins >= nextCost then Color3.fromRGB(56, 214, 130) else Color3.fromRGB(92, 86, 78)
+		else
+			buyCoinSlotBtn.Text = "COIN SLOTS MAX"
+			buyCoinSlotBtn.BackgroundColor3 = Color3.fromRGB(92, 86, 78)
+		end
+		if playerStats.robuxRelicSlots >= 1 then
+			buyVipSlot5Btn.Text = "SLOT #5 OWNED"
+			buyVipSlot5Btn.BackgroundColor3 = Color3.fromRGB(92, 86, 78)
+		end
+		if playerStats.robuxRelicSlots >= 2 then
+			buyVipSlot6Btn.Text = "SLOT #6 OWNED"
+			buyVipSlot6Btn.BackgroundColor3 = Color3.fromRGB(92, 86, 78)
+		end
+
 		local foundCount = 0
 		for _, relic in ipairs(RelicConfig.RELICS) do
 			local isFound = playerStats.discoveredRelics[relic.id] == true
+			local isEq = equippedSet[relic.id] == true
 			local ref = relicCardRefs[relic.id]
 			if ref then
 				if isFound then
 					foundCount += 1
 					ref.title.Text = relic.name
 					ref.title.TextColor3 = relic.color
-					ref.sub.Text = string.format("%s (+%dc)", relic.rarity, relic.coinReward)
+					ref.sub.Text = string.format("%s\n%s", relic.rarity, relic.bonusDesc)
 					ref.sub.TextColor3 = Color3.fromRGB(220, 220, 220)
-					ref.frame.BackgroundColor3 = Color3.fromRGB(46, 38, 52)
+					ref.frame.BackgroundColor3 = if isEq then Color3.fromRGB(56, 42, 74) else Color3.fromRGB(46, 38, 52)
+					ref.btn.Text = if isEq then "EQUIPPED" else "EQUIP"
+					ref.btn.BackgroundColor3 = if isEq then Color3.fromRGB(165, 110, 245) else Color3.fromRGB(56, 214, 130)
 				else
 					ref.title.Text = "???"
 					ref.title.TextColor3 = Color3.fromRGB(140, 130, 120)
 					ref.sub.Text = relic.rarity
 					ref.sub.TextColor3 = Color3.fromRGB(120, 110, 100)
 					ref.frame.BackgroundColor3 = Color3.fromRGB(34, 28, 24)
+					ref.btn.Text = "LOCKED"
+					ref.btn.BackgroundColor3 = Color3.fromRGB(68, 60, 52)
 				end
 			end
 		end
@@ -1473,6 +1708,15 @@ function SaharaController.Init()
 		end)
 	end)
 
+	remotes.RelicFound.OnClientEvent:Connect(function(payload: { [string]: any })
+		lastFoundRelicId = payload.id or ""
+		rfpName.Text = string.format("%s (%s)", payload.name or "Relic", payload.rarity or "Common")
+		rfpName.TextColor3 = payload.color or Color3.fromRGB(255, 224, 110)
+		rfpDetails.Text = string.format("Reward: +%d Coins\nAccessory Buff: %s", payload.reward or 0, payload.bonusDesc or "")
+		relicFoundPopup.Visible = true
+		playSfx("rbxassetid://131323304", 0.5, 1.2)
+	end)
+
 	remotes.SandstormVFX.OnClientEvent:Connect(function()
 		sandstormOverlay.Visible = true
 		sandstormOverlay.BackgroundTransparency = 0.25
@@ -1519,6 +1763,12 @@ function SaharaController.Init()
 		playerStats.inShade = payload.inShade == true
 		playerStats.hasUmbrella = payload.hasUmbrella == true
 		playerStats.discoveredRelics = payload.discoveredRelics or playerStats.discoveredRelics
+		playerStats.equippedRelics = payload.equippedRelics or playerStats.equippedRelics
+		playerStats.coinRelicSlots = payload.coinRelicSlots or 0
+		playerStats.robuxRelicSlots = payload.robuxRelicSlots or 0
+		playerStats.maxRelicSlots = payload.maxRelicSlots or 1
+		playerStats.effectiveMaxCarry = payload.effectiveMaxCarry or getStatValue("MaxCarry")
+		playerStats.effectiveScoopPower = payload.effectiveScoopPower or getStatValue("GrainsPerScoop")
 		playerStats.totalGrains = payload.totalGrains or 0
 		playerStats.upgrades = payload.upgrades or playerStats.upgrades
 		inSahara = payload.inSahara == true
@@ -1600,7 +1850,7 @@ function SaharaController.Init()
 			else Color3.fromRGB(235, 118, 66)
 
 		if isHolding and hitPart and not shopModal.Visible and hitPart:GetAttribute("Protected") ~= true then
-			if playerStats.carriedGrains < getStatValue("MaxCarry") and now - lastLocalScoop >= cooldown then
+			if playerStats.carriedGrains < playerStats.effectiveMaxCarry and now - lastLocalScoop >= cooldown then
 				local tileId = hitPart:GetAttribute("TileId")
 				if typeof(tileId) == "number" then
 					lastLocalScoop = now

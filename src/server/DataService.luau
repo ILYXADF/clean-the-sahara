@@ -9,6 +9,8 @@ export type PlayerSaveData = {
 	prestige: number,
 	upgrades: { [string]: number },
 	discoveredRelics: { [string]: boolean },
+	equippedRelics: { string },
+	coinRelicSlots: number,
 	ownedPasses: { [string]: boolean },
 	processedReceipts: { [string]: boolean },
 }
@@ -36,6 +38,8 @@ local function getDefaultData(): PlayerSaveData
 			ScoopCooldown = 1,
 		},
 		discoveredRelics = {},
+		equippedRelics = {},
+		coinRelicSlots = 0,
 		ownedPasses = {},
 		processedReceipts = {},
 	}
@@ -68,6 +72,8 @@ local function buildSavePayload(player: Player): PlayerSaveData
 			data.prestige = exported.prestige or 0
 			data.upgrades = exported.upgrades or data.upgrades
 			data.discoveredRelics = exported.discoveredRelics or {}
+			data.equippedRelics = exported.equippedRelics or {}
+			data.coinRelicSlots = exported.coinRelicSlots or 0
 		end
 	end
 	if monetizationServiceRef then
@@ -102,6 +108,10 @@ function DataService.LoadProfile(player: Player)
 			if typeof(result.discoveredRelics) == "table" then
 				data.discoveredRelics = result.discoveredRelics
 			end
+			if typeof(result.equippedRelics) == "table" then
+				data.equippedRelics = result.equippedRelics
+			end
+			data.coinRelicSlots = result.coinRelicSlots or 0
 			if typeof(result.ownedPasses) == "table" then
 				data.ownedPasses = result.ownedPasses
 			end

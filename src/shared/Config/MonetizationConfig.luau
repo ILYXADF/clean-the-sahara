@@ -36,6 +36,20 @@ local MonetizationConfig = {
 			gamePassId = 0,
 			desc = "Blocks 100% of desert heat forever + 3D Umbrella",
 		},
+		{
+			id = "relic_slot_5",
+			name = "Relic Slot #5 (VIP)",
+			priceRobux = 99,
+			gamePassId = 0,
+			desc = "Equip +1 extra Relic accessory forever",
+		},
+		{
+			id = "relic_slot_6",
+			name = "Relic Slot #6 (VIP)",
+			priceRobux = 199,
+			gamePassId = 0,
+			desc = "Equip +1 extra Relic accessory forever (Max 6)",
+		},
 	} :: { UtilityPassDef },
 
 	SMELT_PASSES = {
