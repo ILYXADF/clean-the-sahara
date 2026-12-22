@@ -10,6 +10,8 @@ export type PlayerSaveData = {
 	upgrades: { [string]: number },
 	equippedToolId: string,
 	toolLevels: { [string]: number },
+	ownedVehicles: { [string]: boolean },
+	equippedVehicleId: string?,
 	discoveredRelics: { [string]: boolean },
 	equippedRelics: { string },
 	coinRelicSlots: number,
@@ -44,6 +46,8 @@ local function getDefaultData(): PlayerSaveData
 		},
 		equippedToolId = "bare_hands",
 		toolLevels = { bare_hands = 1 },
+		ownedVehicles = {},
+		equippedVehicleId = nil,
 		discoveredRelics = {},
 		equippedRelics = {},
 		coinRelicSlots = 0,
@@ -80,6 +84,8 @@ local function buildSavePayload(player: Player): PlayerSaveData
 			data.upgrades = exported.upgrades or data.upgrades
 			data.equippedToolId = exported.equippedToolId or "bare_hands"
 			data.toolLevels = exported.toolLevels or { bare_hands = 1 }
+			data.ownedVehicles = exported.ownedVehicles or {}
+			data.equippedVehicleId = exported.equippedVehicleId
 			data.discoveredRelics = exported.discoveredRelics or {}
 			data.equippedRelics = exported.equippedRelics or {}
 			data.coinRelicSlots = exported.coinRelicSlots or 0
@@ -125,6 +131,16 @@ function DataService.LoadProfile(player: Player)
 				end
 			end
 			data.toolLevels.bare_hands = math.max(1, data.toolLevels.bare_hands or 1)
+			if typeof(result.ownedVehicles) == "table" then
+				for k, v in pairs(result.ownedVehicles) do
+					if v == true then
+						data.ownedVehicles[k] = true
+					end
+				end
+			end
+			if typeof(result.equippedVehicleId) == "string" then
+				data.equippedVehicleId = result.equippedVehicleId
+			end
 			if typeof(result.discoveredRelics) == "table" then
 				data.discoveredRelics = result.discoveredRelics
 			end

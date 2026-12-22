@@ -13,6 +13,7 @@ local UpgradeConfig = require(Shared:WaitForChild("Config"):WaitForChild("Upgrad
 local GlassConfig = require(Shared:WaitForChild("Config"):WaitForChild("GlassConfig"))
 local MonetizationConfig = require(Shared:WaitForChild("Config"):WaitForChild("MonetizationConfig"))
 local RelicConfig = require(Shared:WaitForChild("Config"):WaitForChild("RelicConfig"))
+local VehicleConfig = require(Shared:WaitForChild("Config"):WaitForChild("VehicleConfig"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 
 local SaharaController = {}
@@ -53,6 +54,9 @@ function SaharaController.Init()
 		glassSellBonus = 1,
 		equippedToolId = "bare_hands",
 		toolLevels = { bare_hands = 1 } :: { [string]: number },
+		ownedVehicles = {} :: { [string]: boolean },
+		equippedVehicleId = nil :: string?,
+		inVehicle = false,
 		toolName = "Bare Hands",
 		containerName = "Bare Hands",
 		totalGrains = 0,
@@ -326,6 +330,180 @@ function SaharaController.Init()
 	local prReadyCorner = Instance.new("UICorner")
 	prReadyCorner.CornerRadius = UDim.new(0, 8)
 	prReadyCorner.Parent = prestigeReadyBtn
+
+	-- Garage & Vehicle Toggle buttons
+	local openGarageBtn = Instance.new("TextButton")
+	openGarageBtn.Name = "OpenGarageButton"
+	openGarageBtn.Size = UDim2.fromOffset(128, 34)
+	openGarageBtn.Position = UDim2.new(1, -16, 0, 184)
+	openGarageBtn.AnchorPoint = Vector2.new(1, 0)
+	openGarageBtn.BackgroundColor3 = Color3.fromRGB(64, 158, 235)
+	openGarageBtn.Font = Enum.Font.GothamBlack
+	openGarageBtn.Text = "GARAGE"
+	openGarageBtn.TextColor3 = Color3.fromRGB(14, 22, 32)
+	openGarageBtn.TextScaled = true
+	openGarageBtn.Parent = screenGui
+	local ogCorner = Instance.new("UICorner")
+	ogCorner.CornerRadius = UDim.new(0, 8)
+	ogCorner.Parent = openGarageBtn
+
+	local toggleVehicleBtn = Instance.new("TextButton")
+	toggleVehicleBtn.Name = "ToggleVehicleButton"
+	toggleVehicleBtn.Size = UDim2.fromOffset(148, 34)
+	toggleVehicleBtn.Position = UDim2.new(1, -16, 0, 224)
+	toggleVehicleBtn.AnchorPoint = Vector2.new(1, 0)
+	toggleVehicleBtn.BackgroundColor3 = Color3.fromRGB(115, 232, 255)
+	toggleVehicleBtn.Font = Enum.Font.GothamBlack
+	toggleVehicleBtn.Text = "[V] DRIVE CAR"
+	toggleVehicleBtn.TextColor3 = Color3.fromRGB(14, 24, 30)
+	toggleVehicleBtn.TextScaled = true
+	toggleVehicleBtn.Visible = false
+	toggleVehicleBtn.Parent = screenGui
+	local tvCorner = Instance.new("UICorner")
+	tvCorner.CornerRadius = UDim.new(0, 8)
+	tvCorner.Parent = toggleVehicleBtn
+
+	-- Garage Modal
+	local garageModal = Instance.new("Frame")
+	garageModal.Name = "GarageModal"
+	garageModal.Size = UDim2.fromOffset(460, 430)
+	garageModal.Position = UDim2.fromScale(0.5, 0.5)
+	garageModal.AnchorPoint = Vector2.new(0.5, 0.5)
+	garageModal.BackgroundColor3 = Color3.fromRGB(24, 26, 30)
+	garageModal.BackgroundTransparency = 0.05
+	garageModal.Visible = false
+	garageModal.ZIndex = 14
+	garageModal.Parent = screenGui
+	local gmCorner = Instance.new("UICorner")
+	gmCorner.CornerRadius = UDim.new(0, 14)
+	gmCorner.Parent = garageModal
+	local gmStroke = Instance.new("UIStroke")
+	gmStroke.Color = Color3.fromRGB(92, 200, 255)
+	gmStroke.Thickness = 2
+	gmStroke.Parent = garageModal
+
+	local garageTitle = Instance.new("TextLabel")
+	garageTitle.Size = UDim2.new(1, -60, 0, 34)
+	garageTitle.Position = UDim2.fromOffset(16, 10)
+	garageTitle.BackgroundTransparency = 1
+	garageTitle.Font = Enum.Font.GothamBlack
+	garageTitle.Text = "SAND VACUUM GARAGE (25% SUN HEAT)"
+	garageTitle.TextColor3 = Color3.fromRGB(130, 235, 255)
+	garageTitle.TextXAlignment = Enum.TextXAlignment.Left
+	garageTitle.TextScaled = true
+	garageTitle.ZIndex = 15
+	garageTitle.Parent = garageModal
+
+	local closeGarageBtn = Instance.new("TextButton")
+	closeGarageBtn.Size = UDim2.fromOffset(34, 34)
+	closeGarageBtn.Position = UDim2.new(1, -44, 0, 10)
+	closeGarageBtn.BackgroundColor3 = Color3.fromRGB(185, 64, 58)
+	closeGarageBtn.Font = Enum.Font.GothamBlack
+	closeGarageBtn.Text = "X"
+	closeGarageBtn.TextColor3 = Color3.new(1, 1, 1)
+	closeGarageBtn.TextScaled = true
+	closeGarageBtn.ZIndex = 15
+	closeGarageBtn.Parent = garageModal
+	local cgCorner = Instance.new("UICorner")
+	cgCorner.CornerRadius = UDim.new(0, 8)
+	cgCorner.Parent = closeGarageBtn
+
+	local garageScroll = Instance.new("ScrollingFrame")
+	garageScroll.Size = UDim2.new(1, -24, 1, -64)
+	garageScroll.Position = UDim2.fromOffset(12, 52)
+	garageScroll.BackgroundTransparency = 1
+	garageScroll.BorderSizePixel = 0
+	garageScroll.ScrollBarThickness = 6
+	garageScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+	garageScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	garageScroll.ZIndex = 15
+	garageScroll.Parent = garageModal
+	local gListLayout = Instance.new("UIListLayout")
+	gListLayout.Padding = UDim.new(0, 8)
+	gListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	gListLayout.Parent = garageScroll
+
+	local vehicleRowRefs: { [string]: { info: TextLabel, btn: TextButton } } = {}
+	for idx, veh in ipairs(VehicleConfig.VEHICLES) do
+		local row = Instance.new("Frame")
+		row.LayoutOrder = idx
+		row.Size = UDim2.new(1, -10, 0, 78)
+		row.BackgroundColor3 = Color3.fromRGB(36, 40, 48)
+		row.ZIndex = 15
+		row.Parent = garageScroll
+		local rCorner = Instance.new("UICorner")
+		rCorner.CornerRadius = UDim.new(0, 10)
+		rCorner.Parent = row
+
+		local rTitle = Instance.new("TextLabel")
+		rTitle.Size = UDim2.new(0.64, -12, 0, 26)
+		rTitle.Position = UDim2.fromOffset(12, 6)
+		rTitle.BackgroundTransparency = 1
+		rTitle.Font = Enum.Font.GothamBlack
+		rTitle.Text = veh.name
+		rTitle.TextColor3 = veh.accentColor
+		rTitle.TextXAlignment = Enum.TextXAlignment.Left
+		rTitle.TextScaled = true
+		rTitle.ZIndex = 16
+		rTitle.Parent = row
+
+		local rInfo = Instance.new("TextLabel")
+		rInfo.Size = UDim2.new(0.64, -12, 0, 38)
+		rInfo.Position = UDim2.fromOffset(12, 34)
+		rInfo.BackgroundTransparency = 1
+		rInfo.Font = Enum.Font.GothamMedium
+		rInfo.Text = string.format("Cap: %d | Suction: %d/dig | Spd: %d\n%s", veh.carryCapacity, veh.scoopPower, veh.speed, veh.desc)
+		rInfo.TextColor3 = Color3.fromRGB(224, 228, 234)
+		rInfo.TextXAlignment = Enum.TextXAlignment.Left
+		rInfo.TextScaled = true
+		rInfo.ZIndex = 16
+		rInfo.Parent = row
+
+		local vBtn = Instance.new("TextButton")
+		vBtn.Size = UDim2.new(0.32, -12, 0, 48)
+		vBtn.Position = UDim2.new(0.67, 0, 0.5, -24)
+		vBtn.BackgroundColor3 = Color3.fromRGB(56, 214, 130)
+		vBtn.Font = Enum.Font.GothamBlack
+		vBtn.Text = string.format("BUY %dc", veh.cost)
+		vBtn.TextColor3 = Color3.fromRGB(16, 24, 20)
+		vBtn.TextScaled = true
+		vBtn.ZIndex = 16
+		vBtn.Parent = row
+		local vbCorner = Instance.new("UICorner")
+		vbCorner.CornerRadius = UDim.new(0, 8)
+		vbCorner.Parent = vBtn
+
+		vBtn.Activated:Connect(function()
+			playSfx("rbxassetid://12221967", 0.35, 1.05)
+			if playerStats.ownedVehicles[veh.id] then
+				remotes.ToggleVehicle:FireServer(veh.id)
+			else
+				remotes.BuyVehicle:FireServer(veh.id)
+			end
+		end)
+		vehicleRowRefs[veh.id] = { info = rInfo, btn = vBtn }
+	end
+
+	local function refreshGarageUI()
+		local ownsAny = false
+		for _, veh in ipairs(VehicleConfig.VEHICLES) do
+			local ref = vehicleRowRefs[veh.id]
+			if ref then
+				if playerStats.ownedVehicles[veh.id] then
+					ownsAny = true
+					local isDriving = playerStats.inVehicle and playerStats.equippedVehicleId == veh.id
+					ref.btn.Text = if isDriving then "EXIT" else "DRIVE"
+					ref.btn.BackgroundColor3 = if isDriving then Color3.fromRGB(235, 118, 66) else Color3.fromRGB(92, 214, 255)
+				else
+					ref.btn.Text = string.format("BUY %dc", veh.cost)
+					ref.btn.BackgroundColor3 = if playerStats.coins >= veh.cost then Color3.fromRGB(56, 214, 130) else Color3.fromRGB(92, 86, 78)
+				end
+			end
+		end
+		toggleVehicleBtn.Visible = ownsAny or (playerStats.equippedVehicleId ~= nil)
+		toggleVehicleBtn.Text = if playerStats.inVehicle then "[V] EXIT CAR" else "[V] DRIVE CAR"
+		toggleVehicleBtn.BackgroundColor3 = if playerStats.inVehicle then Color3.fromRGB(235, 118, 66) else Color3.fromRGB(115, 232, 255)
+	end
 
 	-- Relics Modal
 	local relicsModal = Instance.new("Frame")
@@ -1682,6 +1860,7 @@ function SaharaController.Init()
 
 		renderConveyorPanels()
 		refreshRelicsUI()
+		refreshGarageUI()
 
 		if playerStats.hasUmbrella then
 			heatLabel.Text = "UMBRELLA PROTECTED (0% Heat)"
@@ -1895,6 +2074,34 @@ function SaharaController.Init()
 		end
 	end)
 
+	openGarageBtn.Activated:Connect(function()
+		if inSahara then
+			shopModal.Visible = false
+			relicsModal.Visible = false
+			refreshGarageUI()
+			garageModal.Visible = not garageModal.Visible
+		end
+	end)
+
+	closeGarageBtn.Activated:Connect(function()
+		garageModal.Visible = false
+	end)
+
+	toggleVehicleBtn.Activated:Connect(function()
+		if inSahara then
+			remotes.ToggleVehicle:FireServer(nil)
+		end
+	end)
+
+	remotes.OpenGarage.OnClientEvent:Connect(function()
+		if inSahara then
+			shopModal.Visible = false
+			relicsModal.Visible = false
+			refreshGarageUI()
+			garageModal.Visible = true
+		end
+	end)
+
 	closeRelicsBtn.Activated:Connect(function()
 		relicsModal.Visible = false
 	end)
@@ -1945,6 +2152,8 @@ function SaharaController.Init()
 			isHolding = true
 		elseif input.KeyCode == Enum.KeyCode.F then
 			remotes.DrinkWater:FireServer()
+		elseif input.KeyCode == Enum.KeyCode.V then
+			remotes.ToggleVehicle:FireServer(nil)
 		end
 	end)
 
@@ -2033,6 +2242,9 @@ function SaharaController.Init()
 		playerStats.glassSellBonus = payload.glassSellBonus or 1
 		playerStats.equippedToolId = payload.equippedToolId or playerStats.equippedToolId
 		playerStats.toolLevels = payload.toolLevels or playerStats.toolLevels
+		playerStats.ownedVehicles = payload.ownedVehicles or playerStats.ownedVehicles
+		playerStats.equippedVehicleId = payload.equippedVehicleId
+		playerStats.inVehicle = payload.inVehicle == true
 		playerStats.toolName = payload.toolName or playerStats.toolName
 		playerStats.containerName = payload.containerName or playerStats.containerName
 		playerStats.totalGrains = payload.totalGrains or 0
@@ -2043,6 +2255,7 @@ function SaharaController.Init()
 			isHolding = false
 			shopModal.Visible = false
 			relicsModal.Visible = false
+			garageModal.Visible = false
 			returnBar.Visible = false
 			setTargetTerrain(nil, nil)
 		else
