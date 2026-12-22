@@ -184,9 +184,9 @@ function LeaderboardService.Init(saharaService: any)
 	lbFolder.Name = "Leaderboards"
 	lbFolder.Parent = Workspace
 
-	-- Lobby leaderboards (flanking the Welcome Arch)
-	createBoardWall("LobbyTopGrains", "TOP SAND CLEARED", Vector3.new(-28, 6, -36), 180, "grains", lbFolder)
-	createBoardWall("LobbyTopPrestige", "TOP PRESTIGES", Vector3.new(28, 6, -36), 180, "prestige", lbFolder)
+	-- Lobby leaderboards (flanking the Grand Welcome Arch)
+	createBoardWall("LobbyTopGrains", "TOP SAND CLEARED", Vector3.new(-46, 8, -94), 180, "grains", lbFolder)
+	createBoardWall("LobbyTopPrestige", "TOP PRESTIGES", Vector3.new(46, 8, -94), 180, "prestige", lbFolder)
 
 	-- Sahara Basecamp leaderboard (beside Upgrade Shop Stall)
 	local shopPos = saharaService.GetShopPosition()

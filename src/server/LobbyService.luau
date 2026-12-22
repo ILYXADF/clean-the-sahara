@@ -178,6 +178,16 @@ local function buildPadVisuals(def: LobbyConfig.PadDefinition, parent: Instance)
 	emitter.EmissionDirection = Enum.NormalId.Top
 	emitter.Parent = topMat
 
+	-- Overhead sandstone room arch
+	makePart({
+		name = "RoomArchTop",
+		size = Vector3.new(def.size.X + 1.5, 1.4, 2.2),
+		position = Vector3.new(def.position.X, topY + 6.4, def.position.Z - halfZ + 0.5),
+		color = Color3.fromRGB(192, 152, 98),
+		material = Enum.Material.Sandstone,
+		parent = folder,
+	})
+
 	-- Overhead BillboardGui
 	local anchor = makePart({
 		name = "SignAnchor",
@@ -296,45 +306,103 @@ local function buildWorld()
 	lobbyFolder.Name = "Lobby"
 	lobbyFolder.Parent = Workspace
 
-	-- Warm sandstone plaza
+	-- Grand Sandstone Oasis Plaza (3x larger: 260 x 260)
 	makePart({
 		name = "PlazaFloor",
-		size = Vector3.new(96, 2, 96),
-		position = Vector3.new(0, 0, -4),
+		size = Vector3.new(260, 2, 260),
+		position = Vector3.new(0, 0, -20),
 		color = Color3.fromRGB(224, 189, 130),
 		material = Enum.Material.Sandstone,
 		parent = lobbyFolder,
 	})
 
-	-- Low perimeter walls
-	local wallColor = Color3.fromRGB(186, 146, 94)
-	makePart({ name = "WallNorth", size = Vector3.new(96, 5, 2), position = Vector3.new(0, 3.5, -51), color = wallColor, material = Enum.Material.Sandstone, parent = lobbyFolder })
-	makePart({ name = "WallSouth", size = Vector3.new(96, 5, 2), position = Vector3.new(0, 3.5, 43), color = wallColor, material = Enum.Material.Sandstone, parent = lobbyFolder })
-	makePart({ name = "WallWest", size = Vector3.new(2, 5, 96), position = Vector3.new(-47, 3.5, -4), color = wallColor, material = Enum.Material.Sandstone, parent = lobbyFolder })
-	makePart({ name = "WallEast", size = Vector3.new(2, 5, 96), position = Vector3.new(47, 3.5, -4), color = wallColor, material = Enum.Material.Sandstone, parent = lobbyFolder })
+	-- Decorative walkways from Spawn Terrace to Fountain & Room Wings
+	local walkColor = Color3.fromRGB(204, 166, 108)
+	makePart({ name = "WalkNS", size = Vector3.new(16, 0.2, 175), position = Vector3.new(0, 1.05, -8), color = walkColor, material = Enum.Material.Slate, parent = lobbyFolder })
+	makePart({ name = "WalkEW", size = Vector3.new(180, 0.2, 16), position = Vector3.new(0, 1.05, -12), color = walkColor, material = Enum.Material.Slate, parent = lobbyFolder })
+	makePart({ name = "NorthWingWalk", size = Vector3.new(120, 0.2, 14), position = Vector3.new(0, 1.05, -56), color = walkColor, material = Enum.Material.Slate, parent = lobbyFolder })
 
-	-- SpawnLocation facing the pads
+	-- Perimeter walls & 4 corner obelisk towers
+	local wallColor = Color3.fromRGB(186, 146, 94)
+	makePart({ name = "WallNorth", size = Vector3.new(260, 10, 3), position = Vector3.new(0, 6, -148.5), color = wallColor, material = Enum.Material.Sandstone, parent = lobbyFolder })
+	makePart({ name = "WallSouth", size = Vector3.new(260, 10, 3), position = Vector3.new(0, 6, 108.5), color = wallColor, material = Enum.Material.Sandstone, parent = lobbyFolder })
+	makePart({ name = "WallWest", size = Vector3.new(3, 10, 260), position = Vector3.new(-128.5, 6, -20), color = wallColor, material = Enum.Material.Sandstone, parent = lobbyFolder })
+	makePart({ name = "WallEast", size = Vector3.new(3, 10, 260), position = Vector3.new(128.5, 6, -20), color = wallColor, material = Enum.Material.Sandstone, parent = lobbyFolder })
+
+	for idx, cPos in ipairs({
+		Vector3.new(-124, 13, -144),
+		Vector3.new(124, 13, -144),
+		Vector3.new(-124, 13, 104),
+		Vector3.new(124, 13, 104),
+	}) do
+		makePart({ name = "Obelisk_" .. tostring(idx), size = Vector3.new(6, 24, 6), position = cPos, color = Color3.fromRGB(178, 138, 86), material = Enum.Material.Sandstone, parent = lobbyFolder })
+		makePart({ name = "ObeliskCap_" .. tostring(idx), size = Vector3.new(4, 3, 4), position = cPos + Vector3.new(0, 13.5, 0), color = Color3.fromRGB(255, 212, 84), material = Enum.Material.Neon, parent = lobbyFolder })
+	end
+
+	-- Central Oasis Fountain
+	local fPos = Vector3.new(0, 1, -12)
+	makePart({ name = "FountainRim", size = Vector3.new(26, 1.4, 26), position = fPos + Vector3.new(0, 0.7, 0), color = Color3.fromRGB(186, 152, 102), material = Enum.Material.Sandstone, parent = lobbyFolder })
+	local pool = makePart({ name = "FountainPool", size = Vector3.new(22, 0.6, 22), position = fPos + Vector3.new(0, 1.2, 0), color = Color3.fromRGB(52, 204, 224), material = Enum.Material.Glass, canCollide = false, parent = lobbyFolder })
+	makePart({ name = "FountainSpire", size = Vector3.new(4, 10, 4), position = fPos + Vector3.new(0, 5, 0), color = Color3.fromRGB(212, 178, 118), material = Enum.Material.Sandstone, parent = lobbyFolder })
+	local fTop = makePart({ name = "FountainOrb", size = Vector3.new(2.6, 2.6, 2.6), position = fPos + Vector3.new(0, 11.2, 0), color = Color3.fromRGB(115, 242, 255), material = Enum.Material.Neon, parent = lobbyFolder })
+	local fEmitter = Instance.new("ParticleEmitter")
+	fEmitter.Color = ColorSequence.new(Color3.fromRGB(145, 245, 255))
+	fEmitter.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.45), NumberSequenceKeypoint.new(1, 0) })
+	fEmitter.Lifetime = NumberRange.new(0.8, 1.4)
+	fEmitter.Rate = 22
+	fEmitter.Speed = NumberRange.new(4, 8)
+	fEmitter.EmissionDirection = Enum.NormalId.Top
+	fEmitter.Parent = fTop
+	pool.Transparency = 0.2
+
+	-- 4 Decorative Palm Trees around the Fountain
+	for pIdx, pOff in ipairs({ Vector3.new(-22, 1, -30), Vector3.new(22, 1, -30), Vector3.new(-22, 1, 6), Vector3.new(22, 1, 6) }) do
+		makePart({ name = "LobbyPalmTrunk_" .. tostring(pIdx), size = Vector3.new(1.4, 14, 1.4), position = pOff + Vector3.new(0, 7, 0), color = Color3.fromRGB(122, 84, 50), material = Enum.Material.Wood, parent = lobbyFolder })
+		makePart({ name = "LobbyPalmLeafA_" .. tostring(pIdx), size = Vector3.new(11, 0.9, 4), position = pOff + Vector3.new(0, 14.2, 0), color = Color3.fromRGB(68, 168, 76), material = Enum.Material.Grass, parent = lobbyFolder })
+		makePart({ name = "LobbyPalmLeafB_" .. tostring(pIdx), size = Vector3.new(4, 0.9, 11), position = pOff + Vector3.new(0, 14.2, 0), color = Color3.fromRGB(78, 182, 84), material = Enum.Material.Grass, parent = lobbyFolder })
+	end
+
+	-- SpawnLocation facing the Grand Plaza & 8 Expedition Rooms
 	local spawn = Instance.new("SpawnLocation")
 	spawn.Name = "LobbySpawn"
-	spawn.Size = Vector3.new(10, 1, 10)
-	spawn.Position = LobbyConfig.LOBBY_SPAWN_POS - Vector3.new(0, 2.5, 0)
+	spawn.Size = Vector3.new(14, 1, 14)
+	spawn.Position = LobbyConfig.LOBBY_SPAWN_POS - Vector3.new(0, 3.5, 0)
 	spawn.Anchored = true
 	spawn.Color = Color3.fromRGB(168, 128, 82)
 	spawn.Material = Enum.Material.WoodPlanks
 	spawn.Duration = 0
 	spawn.Parent = lobbyFolder
 
-	-- Welcome arch behind the pads
+	-- VIP Lounge Pedestal
+	local vipPos = Vector3.new(42, 1.2, 52)
+	makePart({ name = "VipPedestal", size = Vector3.new(18, 0.8, 14), position = vipPos, color = Color3.fromRGB(54, 42, 26), material = Enum.Material.Slate, parent = lobbyFolder })
+	for i, cOff in ipairs({ Vector3.new(-8, 4.5, -6), Vector3.new(8, 4.5, -6), Vector3.new(-8, 4.5, 6), Vector3.new(8, 4.5, 6) }) do
+		makePart({ name = "VipPillar_" .. tostring(i), size = Vector3.new(0.9, 8.2, 0.9), position = vipPos + cOff, color = Color3.fromRGB(255, 212, 84), material = Enum.Material.Neon, parent = lobbyFolder })
+	end
+	local vipSign = makePart({ name = "VipLoungeSign", size = Vector3.new(16, 2.8, 0.6), position = vipPos + Vector3.new(0, 7.2, -6), color = Color3.fromRGB(32, 24, 16), material = Enum.Material.Wood, parent = lobbyFolder })
+	local vipGui = Instance.new("SurfaceGui")
+	vipGui.Face = Enum.NormalId.Front
+	vipGui.Parent = vipSign
+	local vipLbl = Instance.new("TextLabel")
+	vipLbl.Size = UDim2.fromScale(1, 1)
+	vipLbl.BackgroundTransparency = 1
+	vipLbl.Font = Enum.Font.GothamBlack
+	vipLbl.Text = "VIP SAHARA CLUB — +50% CASH, +25% SPEED & 2x LUCK"
+	vipLbl.TextColor3 = Color3.fromRGB(255, 224, 96)
+	vipLbl.TextScaled = true
+	vipLbl.Parent = vipGui
+
+	-- Grand Welcome Archway
 	local archAnchor = makePart({
 		name = "ArchBanner",
-		size = Vector3.new(34, 4, 1),
-		position = Vector3.new(0, 12, -36),
+		size = Vector3.new(64, 6, 2),
+		position = Vector3.new(0, 16, -96),
 		color = Color3.fromRGB(48, 40, 32),
 		material = Enum.Material.Wood,
 		parent = lobbyFolder,
 	})
-	makePart({ name = "ArchPillarL", size = Vector3.new(2, 12, 2), position = Vector3.new(-16, 7, -36), color = wallColor, material = Enum.Material.Sandstone, parent = lobbyFolder })
-	makePart({ name = "ArchPillarR", size = Vector3.new(2, 12, 2), position = Vector3.new(16, 7, -36), color = wallColor, material = Enum.Material.Sandstone, parent = lobbyFolder })
+	makePart({ name = "ArchPillarL", size = Vector3.new(4, 18, 4), position = Vector3.new(-30, 10, -96), color = wallColor, material = Enum.Material.Sandstone, parent = lobbyFolder })
+	makePart({ name = "ArchPillarR", size = Vector3.new(4, 18, 4), position = Vector3.new(30, 10, -96), color = wallColor, material = Enum.Material.Sandstone, parent = lobbyFolder })
 
 	local archGui = Instance.new("SurfaceGui")
 	archGui.Face = Enum.NormalId.Front
@@ -343,12 +411,12 @@ local function buildWorld()
 	archText.Size = UDim2.fromScale(1, 1)
 	archText.BackgroundTransparency = 1
 	archText.Font = Enum.Font.GothamBlack
-	archText.Text = "CLEAN THE SAHARA  •  STEP ON A GLOWING PAD TO DEPLOY"
+	archText.Text = "CLEAN THE SAHARA  •  8 EXPEDITION ROOMS"
 	archText.TextColor3 = Color3.fromRGB(255, 224, 128)
 	archText.TextScaled = true
 	archText.Parent = archGui
 
-	-- Build the 3 glowing expedition pads
+	-- Build the 8 glowing expedition pads
 	table.clear(pads)
 	for _, padDef in ipairs(LobbyConfig.PADS) do
 		table.insert(pads, buildPadVisuals(padDef, lobbyFolder))
