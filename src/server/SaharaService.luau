@@ -189,13 +189,15 @@ end
 local function getEffectiveScoopPower(state: PlayerState): number
 	local base = getUpgradeValue(state, "GrainsPerScoop")
 	local totals = getRelicTotals(state)
-	return math.max(1, math.round(base * (1 + totals.scoopPct)))
+	local prestigeBonus = state.prestige * 0.20
+	return math.max(1, math.round(base * (1 + prestigeBonus + totals.scoopPct)))
 end
 
 local function getEffectiveSmeltMult(state: PlayerState): number
 	local base = getUpgradeValue(state, "FurnaceSpeed")
 	local totals = getRelicTotals(state)
-	return math.max(0.1, base * getRobuxSmeltMult(state) * (1 + totals.smeltPct))
+	local prestigeBonus = state.prestige * 0.25
+	return math.max(0.1, base * getRobuxSmeltMult(state) * (1 + prestigeBonus) * (1 + totals.smeltPct))
 end
 
 function SaharaService.GetCoinMultiplier(player: Player): number
