@@ -1540,7 +1540,7 @@ function SaharaController.Init()
 				heatLabel.Text = string.format("SUNSTROKE DANGER: %d%% — FIND SHADE OR DRINK [F]!", hPct)
 				heatLabel.TextColor3 = Color3.fromRGB(255, 86, 72)
 			else
-				heatLabel.Text = string.format("SUN HEAT: %d%% (Find Oasis/Basecamp Shade)", hPct)
+				heatLabel.Text = string.format("SUN HEAT: %d%% (Return to Basecamp Shade)", hPct)
 				heatLabel.TextColor3 = Color3.fromRGB(255, 198, 92)
 			end
 			heatVignette.Visible = hPct >= 65

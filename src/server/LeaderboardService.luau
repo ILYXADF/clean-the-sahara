@@ -190,7 +190,7 @@ function LeaderboardService.Init(saharaService: any)
 
 	-- Sahara Basecamp leaderboard (beside Upgrade Shop Stall)
 	local shopPos = saharaService.GetShopPosition()
-	createBoardWall("SaharaTopGrains", "TOP SAND CLEARED", shopPos + Vector3.new(23, 5.5, 0), 180, "grains", lbFolder)
+	createBoardWall("SaharaTopGrains", "TOP SAND CLEARED", shopPos + Vector3.new(34, 5.5, 0), 180, "grains", lbFolder)
 
 	task.spawn(function()
 		task.wait(3)
