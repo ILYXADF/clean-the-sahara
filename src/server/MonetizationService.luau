@@ -1,0 +1,178 @@
+--!strict
+
+local MarketplaceService = game:GetService("MarketplaceService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local MonetizationConfig = require(Shared:WaitForChild("Config"):WaitForChild("MonetizationConfig"))
+local Remotes = require(Shared:WaitForChild("Remotes"))
+
+local MonetizationService = {}
+
+local remotes: Remotes.RemoteMap
+local saharaServiceRef: any = nil
+local ownedPassesByPlayer: { [Player]: { [string]: boolean } } = {}
+local processedReceiptsByPlayer: { [Player]: { [string]: boolean } } = {}
+
+local function recomputeSmeltMult(player: Player)
+	local owned = ownedPassesByPlayer[player]
+	local bestMult = 1
+	if owned then
+		for _, pass in ipairs(MonetizationConfig.SMELT_PASSES) do
+			if owned[pass.id] and pass.mult > bestMult then
+				bestMult = pass.mult
+			end
+		end
+	end
+	if saharaServiceRef then
+		saharaServiceRef.SetSmeltBoostMultiplier(player, bestMult)
+	end
+end
+
+function MonetizationService.GetOwnedPasses(player: Player): { [string]: boolean }
+	return ownedPassesByPlayer[player] or {}
+end
+
+function MonetizationService.GetProcessedReceipts(player: Player): { [string]: boolean }
+	return processedReceiptsByPlayer[player] or {}
+end
+
+function MonetizationService.ApplySavedData(player: Player, savedPasses: { [string]: boolean }?, savedReceipts: { [string]: boolean }?)
+	if not ownedPassesByPlayer[player] then
+		ownedPassesByPlayer[player] = {}
+	end
+	if savedPasses then
+		for k, v in pairs(savedPasses) do
+			if v then
+				ownedPassesByPlayer[player][k] = true
+			end
+		end
+	end
+	if not processedReceiptsByPlayer[player] then
+		processedReceiptsByPlayer[player] = {}
+	end
+	if savedReceipts then
+		for k, v in pairs(savedReceipts) do
+			if v then
+				processedReceiptsByPlayer[player][k] = true
+			end
+		end
+	end
+	recomputeSmeltMult(player)
+end
+
+function MonetizationService.Init(saharaService: any)
+	saharaServiceRef = saharaService
+	remotes = Remotes.Get()
+
+	local function onPlayerAdded(player: Player)
+		ownedPassesByPlayer[player] = ownedPassesByPlayer[player] or {}
+		processedReceiptsByPlayer[player] = processedReceiptsByPlayer[player] or {}
+
+		task.spawn(function()
+			for _, pass in ipairs(MonetizationConfig.SMELT_PASSES) do
+				if pass.gamePassId > 0 then
+					local ok, owns = pcall(function()
+						return MarketplaceService:UserOwnsGamePassAsync(player.UserId, pass.gamePassId)
+					end)
+					if ok and owns and ownedPassesByPlayer[player] then
+						ownedPassesByPlayer[player][pass.id] = true
+					end
+				end
+			end
+			if player.Parent == Players then
+				recomputeSmeltMult(player)
+			end
+		end)
+	end
+
+	for _, p in ipairs(Players:GetPlayers()) do
+		onPlayerAdded(p)
+	end
+	Players.PlayerAdded:Connect(onPlayerAdded)
+	Players.PlayerRemoving:Connect(function(player: Player)
+		ownedPassesByPlayer[player] = nil
+		processedReceiptsByPlayer[player] = nil
+	end)
+
+	MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player: Player, gamePassId: number, wasPurchased: boolean)
+		if not wasPurchased then
+			return
+		end
+		local pass = MonetizationConfig.GetPassByGamePassId(gamePassId)
+		if pass then
+			ownedPassesByPlayer[player] = ownedPassesByPlayer[player] or {}
+			ownedPassesByPlayer[player][pass.id] = true
+			recomputeSmeltMult(player)
+			remotes.NotifyToast:FireClient(player, string.format("Unlocked %s!", pass.name))
+		end
+	end)
+
+	MarketplaceService.ProcessReceipt = function(receiptInfo)
+		local player = Players:GetPlayerByUserId(receiptInfo.PlayerId)
+		if not player then
+			return Enum.ProductPurchaseDecision.NotProcessedYet
+		end
+		local pack = MonetizationConfig.GetPackByProductId(receiptInfo.ProductId)
+		if not pack then
+			return Enum.ProductPurchaseDecision.NotProcessedYet
+		end
+
+		local receipts = processedReceiptsByPlayer[player]
+		if not receipts then
+			receipts = {}
+			processedReceiptsByPlayer[player] = receipts
+		end
+
+		local key = tostring(receiptInfo.PurchaseId)
+		if not receipts[key] then
+			receipts[key] = true
+			saharaServiceRef.AddCoins(player, pack.coins)
+			remotes.NotifyToast:FireClient(player, string.format("+%d Coins from %s!", pack.coins, pack.name))
+		end
+
+		return Enum.ProductPurchaseDecision.PurchaseGranted
+	end
+
+	remotes.BuyGamePass.OnServerEvent:Connect(function(player: Player, passId: any)
+		if typeof(passId) ~= "string" then
+			return
+		end
+		local pass = MonetizationConfig.GetPassById(passId)
+		if not pass then
+			return
+		end
+		if pass.gamePassId > 0 then
+			MarketplaceService:PromptGamePassPurchase(player, pass.gamePassId)
+		elseif RunService:IsStudio() then
+			ownedPassesByPlayer[player] = ownedPassesByPlayer[player] or {}
+			ownedPassesByPlayer[player][pass.id] = true
+			recomputeSmeltMult(player)
+			remotes.NotifyToast:FireClient(player, string.format("[Studio Test] Granted %s! Set real ID in MonetizationConfig.luau for live.", pass.name))
+		else
+			remotes.NotifyToast:FireClient(player, "This GamePass is not configured yet.")
+		end
+	end)
+
+	remotes.BuyCoinPack.OnServerEvent:Connect(function(player: Player, packId: any)
+		if typeof(packId) ~= "string" then
+			return
+		end
+		local pack = MonetizationConfig.GetPackById(packId)
+		if not pack then
+			return
+		end
+		if pack.productId > 0 then
+			MarketplaceService:PromptProductPurchase(player, pack.productId)
+		elseif RunService:IsStudio() then
+			saharaServiceRef.AddCoins(player, pack.coins)
+			remotes.NotifyToast:FireClient(player, string.format("[Studio Test] +%d Coins! Set real ID in MonetizationConfig.luau for live.", pack.coins))
+		else
+			remotes.NotifyToast:FireClient(player, "This Coin Pack is not configured yet.")
+		end
+	end)
+end
+
+return MonetizationService

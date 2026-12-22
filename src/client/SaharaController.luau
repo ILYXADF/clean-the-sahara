@@ -11,6 +11,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local SaharaConfig = require(Shared:WaitForChild("Config"):WaitForChild("SaharaConfig"))
 local UpgradeConfig = require(Shared:WaitForChild("Config"):WaitForChild("UpgradeConfig"))
 local GlassConfig = require(Shared:WaitForChild("Config"):WaitForChild("GlassConfig"))
+local MonetizationConfig = require(Shared:WaitForChild("Config"):WaitForChild("MonetizationConfig"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 
 local SaharaController = {}
@@ -180,6 +181,45 @@ function SaharaController.Init()
 	escHintPad.PaddingRight = UDim.new(0, 10)
 	escHintPad.Parent = escHintBtn
 
+	-- Quick Store (R$) button
+	local openStoreBtn = Instance.new("TextButton")
+	openStoreBtn.Name = "OpenStoreButton"
+	openStoreBtn.Size = UDim2.fromOffset(128, 36)
+	openStoreBtn.Position = UDim2.new(1, -16, 0, 62)
+	openStoreBtn.AnchorPoint = Vector2.new(1, 0)
+	openStoreBtn.BackgroundColor3 = Color3.fromRGB(56, 200, 120)
+	openStoreBtn.Font = Enum.Font.GothamBlack
+	openStoreBtn.Text = "STORE (R$)"
+	openStoreBtn.TextColor3 = Color3.fromRGB(16, 26, 18)
+	openStoreBtn.TextScaled = true
+	openStoreBtn.Parent = screenGui
+	local storeBtnCorner = Instance.new("UICorner")
+	storeBtnCorner.CornerRadius = UDim.new(0, 8)
+	storeBtnCorner.Parent = openStoreBtn
+
+	-- Toast notification banner
+	local toastLabel = Instance.new("TextLabel")
+	toastLabel.Name = "ToastBanner"
+	toastLabel.Size = UDim2.fromOffset(420, 38)
+	toastLabel.Position = UDim2.new(0.5, 0, 0, 150)
+	toastLabel.AnchorPoint = Vector2.new(0.5, 0)
+	toastLabel.BackgroundColor3 = Color3.fromRGB(32, 46, 36)
+	toastLabel.BackgroundTransparency = 0.1
+	toastLabel.Font = Enum.Font.GothamBlack
+	toastLabel.Text = ""
+	toastLabel.TextColor3 = Color3.fromRGB(145, 255, 178)
+	toastLabel.TextScaled = true
+	toastLabel.Visible = false
+	toastLabel.ZIndex = 20
+	toastLabel.Parent = screenGui
+	local toastCorner = Instance.new("UICorner")
+	toastCorner.CornerRadius = UDim.new(0, 10)
+	toastCorner.Parent = toastLabel
+	local toastStroke = Instance.new("UIStroke")
+	toastStroke.Color = Color3.fromRGB(80, 235, 145)
+	toastStroke.Thickness = 2
+	toastStroke.Parent = toastLabel
+
 	-- Reusable Specific Sand Part HP Bar (BillboardGui)
 	local sandHpBar = Instance.new("BillboardGui")
 	sandHpBar.Name = "SandHpBar"
@@ -290,8 +330,8 @@ function SaharaController.Init()
 	closeCorner.Parent = closeShopBtn
 
 	local scrollFrame = Instance.new("ScrollingFrame")
-	scrollFrame.Size = UDim2.new(1, -24, 1, -86)
-	scrollFrame.Position = UDim2.fromOffset(12, 74)
+	scrollFrame.Size = UDim2.new(1, -24, 1, -124)
+	scrollFrame.Position = UDim2.fromOffset(12, 112)
 	scrollFrame.BackgroundTransparency = 1
 	scrollFrame.BorderSizePixel = 0
 	scrollFrame.ScrollBarThickness = 6
@@ -299,6 +339,178 @@ function SaharaController.Init()
 	scrollFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	scrollFrame.ZIndex = 11
 	scrollFrame.Parent = shopModal
+
+	-- Tab bar inside ShopModal
+	local tabBar = Instance.new("Frame")
+	tabBar.Name = "TabBar"
+	tabBar.Size = UDim2.new(1, -24, 0, 34)
+	tabBar.Position = UDim2.fromOffset(12, 70)
+	tabBar.BackgroundTransparency = 1
+	tabBar.ZIndex = 11
+	tabBar.Parent = shopModal
+
+	local tabLayout = Instance.new("UIListLayout")
+	tabLayout.FillDirection = Enum.FillDirection.Horizontal
+	tabLayout.Padding = UDim.new(0, 8)
+	tabLayout.Parent = tabBar
+
+	local upgradesTabBtn = Instance.new("TextButton")
+	upgradesTabBtn.Size = UDim2.new(0.5, -4, 1, 0)
+	upgradesTabBtn.BackgroundColor3 = Color3.fromRGB(245, 198, 92)
+	upgradesTabBtn.Font = Enum.Font.GothamBlack
+	upgradesTabBtn.Text = "UPGRADES"
+	upgradesTabBtn.TextColor3 = Color3.fromRGB(26, 22, 18)
+	upgradesTabBtn.TextScaled = true
+	upgradesTabBtn.ZIndex = 12
+	upgradesTabBtn.Parent = tabBar
+	local upTabCorner = Instance.new("UICorner")
+	upTabCorner.CornerRadius = UDim.new(0, 8)
+	upTabCorner.Parent = upgradesTabBtn
+
+	local storeTabBtn = Instance.new("TextButton")
+	storeTabBtn.Size = UDim2.new(0.5, -4, 1, 0)
+	storeTabBtn.BackgroundColor3 = Color3.fromRGB(58, 52, 46)
+	storeTabBtn.Font = Enum.Font.GothamBlack
+	storeTabBtn.Text = "ROBUX STORE"
+	storeTabBtn.TextColor3 = Color3.new(1, 1, 1)
+	storeTabBtn.TextScaled = true
+	storeTabBtn.ZIndex = 12
+	storeTabBtn.Parent = tabBar
+	local stTabCorner = Instance.new("UICorner")
+	stTabCorner.CornerRadius = UDim.new(0, 8)
+	stTabCorner.Parent = storeTabBtn
+
+	local storeScrollFrame = Instance.new("ScrollingFrame")
+	storeScrollFrame.Name = "StoreScrollFrame"
+	storeScrollFrame.Size = UDim2.new(1, -24, 1, -124)
+	storeScrollFrame.Position = UDim2.fromOffset(12, 112)
+	storeScrollFrame.BackgroundTransparency = 1
+	storeScrollFrame.BorderSizePixel = 0
+	storeScrollFrame.ScrollBarThickness = 6
+	storeScrollFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
+	storeScrollFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	storeScrollFrame.Visible = false
+	storeScrollFrame.ZIndex = 11
+	storeScrollFrame.Parent = shopModal
+
+	local storeListLayout = Instance.new("UIListLayout")
+	storeListLayout.Padding = UDim.new(0, 8)
+	storeListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	storeListLayout.Parent = storeScrollFrame
+
+	local passBtnRefs: { [string]: { btn: TextButton, mult: number } } = {}
+	local orderIdx = 1
+
+	for _, pass in ipairs(MonetizationConfig.SMELT_PASSES) do
+		local row = Instance.new("Frame")
+		row.LayoutOrder = orderIdx
+		orderIdx += 1
+		row.Size = UDim2.new(1, -10, 0, 68)
+		row.BackgroundColor3 = Color3.fromRGB(48, 36, 26)
+		row.ZIndex = 11
+		row.Parent = storeScrollFrame
+		local rowCorner = Instance.new("UICorner")
+		rowCorner.CornerRadius = UDim.new(0, 10)
+		rowCorner.Parent = row
+
+		local rowTitle = Instance.new("TextLabel")
+		rowTitle.Size = UDim2.new(0.62, -12, 0, 26)
+		rowTitle.Position = UDim2.fromOffset(12, 8)
+		rowTitle.BackgroundTransparency = 1
+		rowTitle.Font = Enum.Font.GothamBlack
+		rowTitle.Text = pass.name
+		rowTitle.TextColor3 = Color3.fromRGB(255, 194, 108)
+		rowTitle.TextXAlignment = Enum.TextXAlignment.Left
+		rowTitle.TextScaled = true
+		rowTitle.ZIndex = 12
+		rowTitle.Parent = row
+
+		local rowInfo = Instance.new("TextLabel")
+		rowInfo.Size = UDim2.new(0.62, -12, 0, 24)
+		rowInfo.Position = UDim2.fromOffset(12, 36)
+		rowInfo.BackgroundTransparency = 1
+		rowInfo.Font = Enum.Font.GothamMedium
+		rowInfo.Text = pass.desc
+		rowInfo.TextColor3 = Color3.fromRGB(224, 224, 224)
+		rowInfo.TextXAlignment = Enum.TextXAlignment.Left
+		rowInfo.TextScaled = true
+		rowInfo.ZIndex = 12
+		rowInfo.Parent = row
+
+		local buyPassBtn = Instance.new("TextButton")
+		buyPassBtn.Size = UDim2.new(0.34, -12, 0, 44)
+		buyPassBtn.Position = UDim2.new(0.66, 0, 0.5, -22)
+		buyPassBtn.BackgroundColor3 = Color3.fromRGB(245, 152, 54)
+		buyPassBtn.Font = Enum.Font.GothamBlack
+		buyPassBtn.Text = string.format("%d R$", pass.priceRobux)
+		buyPassBtn.TextColor3 = Color3.fromRGB(22, 18, 12)
+		buyPassBtn.TextScaled = true
+		buyPassBtn.ZIndex = 12
+		buyPassBtn.Parent = row
+		local bpCorner = Instance.new("UICorner")
+		bpCorner.CornerRadius = UDim.new(0, 8)
+		bpCorner.Parent = buyPassBtn
+
+		buyPassBtn.Activated:Connect(function()
+			remotes.BuyGamePass:FireServer(pass.id)
+		end)
+		passBtnRefs[pass.id] = { btn = buyPassBtn, mult = pass.mult }
+	end
+
+	for _, pack in ipairs(MonetizationConfig.COIN_PACKS) do
+		local row = Instance.new("Frame")
+		row.LayoutOrder = orderIdx
+		orderIdx += 1
+		row.Size = UDim2.new(1, -10, 0, 64)
+		row.BackgroundColor3 = Color3.fromRGB(32, 44, 34)
+		row.ZIndex = 11
+		row.Parent = storeScrollFrame
+		local rowCorner = Instance.new("UICorner")
+		rowCorner.CornerRadius = UDim.new(0, 10)
+		rowCorner.Parent = row
+
+		local rowTitle = Instance.new("TextLabel")
+		rowTitle.Size = UDim2.new(0.62, -12, 0, 26)
+		rowTitle.Position = UDim2.fromOffset(12, 8)
+		rowTitle.BackgroundTransparency = 1
+		rowTitle.Font = Enum.Font.GothamBlack
+		rowTitle.Text = string.format("%s (+%d Coins)", pack.name, pack.coins)
+		rowTitle.TextColor3 = Color3.fromRGB(132, 245, 168)
+		rowTitle.TextXAlignment = Enum.TextXAlignment.Left
+		rowTitle.TextScaled = true
+		rowTitle.ZIndex = 12
+		rowTitle.Parent = row
+
+		local rowInfo = Instance.new("TextLabel")
+		rowInfo.Size = UDim2.new(0.62, -12, 0, 22)
+		rowInfo.Position = UDim2.fromOffset(12, 36)
+		rowInfo.BackgroundTransparency = 1
+		rowInfo.Font = Enum.Font.GothamMedium
+		rowInfo.Text = "Instant Sand Coins"
+		rowInfo.TextColor3 = Color3.fromRGB(210, 224, 214)
+		rowInfo.TextXAlignment = Enum.TextXAlignment.Left
+		rowInfo.TextScaled = true
+		rowInfo.ZIndex = 12
+		rowInfo.Parent = row
+
+		local buyPackBtn = Instance.new("TextButton")
+		buyPackBtn.Size = UDim2.new(0.34, -12, 0, 44)
+		buyPackBtn.Position = UDim2.new(0.66, 0, 0.5, -22)
+		buyPackBtn.BackgroundColor3 = Color3.fromRGB(56, 214, 130)
+		buyPackBtn.Font = Enum.Font.GothamBlack
+		buyPackBtn.Text = string.format("%d R$", pack.priceRobux)
+		buyPackBtn.TextColor3 = Color3.fromRGB(16, 26, 18)
+		buyPackBtn.TextScaled = true
+		buyPackBtn.ZIndex = 12
+		buyPackBtn.Parent = row
+		local bpkCorner = Instance.new("UICorner")
+		bpkCorner.CornerRadius = UDim.new(0, 8)
+		bpkCorner.Parent = buyPackBtn
+
+		buyPackBtn.Activated:Connect(function()
+			remotes.BuyCoinPack:FireServer(pack.id)
+		end)
+	end
 
 	local listLayout = Instance.new("UIListLayout")
 	listLayout.Padding = UDim.new(0, 8)
@@ -450,8 +662,30 @@ function SaharaController.Init()
 	selectionBox.SurfaceColor3 = Color3.fromRGB(255, 215, 80)
 	selectionBox.Parent = playerGui
 
+	local function setShopTab(tabName: string)
+		local isUpgrades = (tabName == "upgrades")
+		scrollFrame.Visible = isUpgrades
+		storeScrollFrame.Visible = not isUpgrades
+		upgradesTabBtn.BackgroundColor3 = if isUpgrades then Color3.fromRGB(245, 198, 92) else Color3.fromRGB(58, 52, 46)
+		upgradesTabBtn.TextColor3 = if isUpgrades then Color3.fromRGB(26, 22, 18) else Color3.new(1, 1, 1)
+		storeTabBtn.BackgroundColor3 = if not isUpgrades then Color3.fromRGB(56, 214, 130) else Color3.fromRGB(58, 52, 46)
+		storeTabBtn.TextColor3 = if not isUpgrades then Color3.fromRGB(16, 26, 18) else Color3.new(1, 1, 1)
+	end
+
 	local function refreshShopUI()
-		shopCoins.Text = string.format("Available Sand Coins: %d", playerStats.coins)
+		shopCoins.Text = string.format("Available Sand Coins: %d | Smelt Boost: %dx", playerStats.coins, playerStats.robuxSmeltMult)
+		for _, pass in ipairs(MonetizationConfig.SMELT_PASSES) do
+			local ref = passBtnRefs[pass.id]
+			if ref then
+				if playerStats.robuxSmeltMult >= pass.mult then
+					ref.btn.Text = "OWNED"
+					ref.btn.BackgroundColor3 = Color3.fromRGB(92, 86, 78)
+				else
+					ref.btn.Text = string.format("%d R$", pass.priceRobux)
+					ref.btn.BackgroundColor3 = Color3.fromRGB(245, 152, 54)
+				end
+			end
+		end
 		for _, key in ipairs(UpgradeConfig.ORDER) do
 			local def = UpgradeConfig.STATS[key]
 			local lvl = playerStats.upgrades[key] or 1
@@ -699,6 +933,22 @@ function SaharaController.Init()
 		shopModal.Visible = false
 	end)
 
+	upgradesTabBtn.Activated:Connect(function()
+		setShopTab("upgrades")
+	end)
+
+	storeTabBtn.Activated:Connect(function()
+		setShopTab("store")
+	end)
+
+	openStoreBtn.Activated:Connect(function()
+		if inSahara then
+			refreshShopUI()
+			setShopTab("store")
+			shopModal.Visible = true
+		end
+	end)
+
 	escHintBtn.Activated:Connect(function()
 		if inSahara then
 			returnBar.Visible = not returnBar.Visible
@@ -747,11 +997,25 @@ function SaharaController.Init()
 	end)
 
 	-- Remote listeners
+	local toastSerial = 0
+	remotes.NotifyToast.OnClientEvent:Connect(function(msg: string)
+		toastSerial += 1
+		local mySerial = toastSerial
+		toastLabel.Text = msg
+		toastLabel.Visible = true
+		task.delay(3.5, function()
+			if toastSerial == mySerial then
+				toastLabel.Visible = false
+			end
+		end)
+	end)
+
 	remotes.OpenShop.OnClientEvent:Connect(function()
 		if not inSahara then
 			return
 		end
 		refreshShopUI()
+		setShopTab("upgrades")
 		shopModal.Visible = true
 	end)
 
