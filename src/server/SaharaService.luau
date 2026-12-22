@@ -24,6 +24,7 @@ type TileData = {
 	height: number,
 	pos: Vector3,
 	protected: boolean,
+	golden: boolean,
 }
 
 export type GlassPanel = {
@@ -189,6 +190,72 @@ local function updatePrestigeBadge(player: Player)
 	local label = bb:FindFirstChild("Label") :: TextLabel?
 	if label then
 		label.Text = string.format("[P%d]", state.prestige)
+	end
+end
+
+local function updateEquippedTool(player: Player)
+	local state = playerStates[player]
+	local char = player.Character
+	if not state or not char then
+		return
+	end
+	local existing = char:FindFirstChild("EquippedSaharaTool")
+	if existing then
+		existing:Destroy()
+	end
+
+	local lvl = state.upgrades.GrainsPerScoop or 1
+	if lvl <= 1 then
+		return
+	end
+
+	local hand = (char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm")) :: BasePart?
+	if not hand then
+		return
+	end
+
+	local toolModel = Instance.new("Model")
+	toolModel.Name = "EquippedSaharaTool"
+	toolModel.Parent = char
+
+	local function addWeldedPart(size: Vector3, offset: CFrame, color: Color3, mat: Enum.Material): Part
+		local p = Instance.new("Part")
+		p.Size = size
+		p.Color = color
+		p.Material = mat
+		p.CanCollide = false
+		p.CanQuery = false
+		p.Massless = true
+		p.CFrame = hand.CFrame * offset
+		p.Parent = toolModel
+		local weld = Instance.new("WeldConstraint")
+		weld.Part0 = hand
+		weld.Part1 = p
+		weld.Parent = p
+		return p
+	end
+
+	if lvl == 2 then
+		-- Teaspoon
+		addWeldedPart(Vector3.new(0.15, 0.15, 1.3), CFrame.new(0, -0.2, -0.5), Color3.fromRGB(205, 210, 218), Enum.Material.Metal)
+		addWeldedPart(Vector3.new(0.4, 0.12, 0.45), CFrame.new(0, -0.2, -1.25), Color3.fromRGB(220, 226, 232), Enum.Material.Metal)
+	elseif lvl == 3 then
+		-- Trowel
+		addWeldedPart(Vector3.new(0.22, 0.22, 0.8), CFrame.new(0, -0.2, -0.35), Color3.fromRGB(132, 86, 48), Enum.Material.Wood)
+		addWeldedPart(Vector3.new(0.65, 0.1, 0.9), CFrame.new(0, -0.2, -1.1), Color3.fromRGB(175, 182, 190), Enum.Material.Metal)
+	elseif lvl == 4 then
+		-- Shovel
+		addWeldedPart(Vector3.new(0.22, 0.22, 2.8), CFrame.new(0, -0.2, -1.1), Color3.fromRGB(142, 92, 52), Enum.Material.Wood)
+		addWeldedPart(Vector3.new(1.0, 0.12, 1.1), CFrame.new(0, -0.2, -2.7), Color3.fromRGB(185, 192, 200), Enum.Material.Metal)
+	elseif lvl == 5 then
+		-- Heavy Gold-Trimmed Scoop
+		addWeldedPart(Vector3.new(0.26, 0.26, 3.0), CFrame.new(0, -0.2, -1.2), Color3.fromRGB(60, 64, 72), Enum.Material.Metal)
+		addWeldedPart(Vector3.new(1.4, 0.22, 1.3), CFrame.new(0, -0.2, -2.9), Color3.fromRGB(245, 198, 72), Enum.Material.Metal)
+	else
+		-- Industrial Sand Vacuum
+		addWeldedPart(Vector3.new(0.8, 0.8, 2.2), CFrame.new(0, -0.1, -1.0), Color3.fromRGB(48, 128, 225), Enum.Material.Metal)
+		addWeldedPart(Vector3.new(0.45, 0.45, 1.8), CFrame.new(0, -0.1, -2.6), Color3.fromRGB(72, 76, 84), Enum.Material.Metal)
+		addWeldedPart(Vector3.new(0.95, 0.95, 0.35), CFrame.new(0, -0.1, -3.55), Color3.fromRGB(92, 232, 255), Enum.Material.Neon)
 	end
 end
 
@@ -609,8 +676,10 @@ local function createSandTile(gx: number, gz: number, wx: number, wz: number, he
 		0,
 		1
 	)
+	local isGolden = (not isProtected) and (math.random() < 0.04)
 	local sandColor = if isProtected
 		then Color3.fromRGB(214, 178, 114)
+		elseif isGolden then Color3.fromRGB(255, 212, 68)
 		else Color3.fromRGB(
 			math.round(224 + heightRatio * 24),
 			math.round(186 + heightRatio * 26),
@@ -634,6 +703,21 @@ local function createSandTile(gx: number, gz: number, wx: number, wz: number, he
 	part:SetAttribute("MaxHP", hp)
 	part:SetAttribute("OrigHeight", height)
 	part:SetAttribute("Protected", isProtected)
+	part:SetAttribute("Golden", isGolden)
+
+	if isGolden then
+		local sparkle = Instance.new("ParticleEmitter")
+		sparkle.Color = ColorSequence.new(Color3.fromRGB(255, 236, 120))
+		sparkle.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.35),
+			NumberSequenceKeypoint.new(1, 0),
+		})
+		sparkle.Lifetime = NumberRange.new(0.6, 1.2)
+		sparkle.Rate = 6
+		sparkle.Speed = NumberRange.new(1, 3)
+		sparkle.EmissionDirection = Enum.NormalId.Top
+		sparkle.Parent = part
+	end
 
 	local cap = makePart({
 		name = "Cap",
@@ -657,6 +741,7 @@ local function createSandTile(gx: number, gz: number, wx: number, wz: number, he
 		height = height,
 		pos = pos,
 		protected = isProtected,
+		golden = isGolden,
 	}
 	tilesById[id] = tileData
 	gridTiles[gx][gz] = tileData
@@ -815,6 +900,7 @@ function SaharaService.ApplySavedData(player: Player, data: { [string]: any })
 		state.discoveredRelics = data.discoveredRelics
 	end
 	updatePrestigeBadge(player)
+	updateEquippedTool(player)
 	pushPlayerStats(player)
 end
 
@@ -913,6 +999,7 @@ function SaharaService.Init()
 		player.CharacterAdded:Connect(function()
 			task.wait(0.2)
 			updatePrestigeBadge(player)
+			updateEquippedTool(player)
 		end)
 		if not playerStates[player] then
 			playerStates[player] = {
@@ -1063,6 +1150,9 @@ function SaharaService.Init()
 		if totalTaken > 0 then
 			state.carriedGrains += totalTaken
 			state.totalGrains += totalTaken
+			if target.golden then
+				state.coins += math.max(1, math.round(3 * SaharaService.GetCoinMultiplier(player)))
+			end
 			pushPlayerStats(player)
 			pushSaharaProgress(nil)
 
@@ -1100,6 +1190,9 @@ function SaharaService.Init()
 
 		state.coins -= nextEntry.cost
 		state.upgrades[key] = currentLevel + 1
+		if key == "GrainsPerScoop" then
+			updateEquippedTool(player)
+		end
 		pushPlayerStats(player)
 	end)
 
@@ -1123,6 +1216,7 @@ function SaharaService.Init()
 		end
 		state.prestige += 1
 		updatePrestigeBadge(player)
+		updateEquippedTool(player)
 		pushPlayerStats(player)
 		remotes.SandstormVFX:FireClient(player)
 		remotes.NotifyToast:FireClient(player, string.format("SANDSTORM PRESTIGE [P%d]! Permanent %.1fx Cash!", state.prestige, SaharaService.GetCoinMultiplier(player)))
