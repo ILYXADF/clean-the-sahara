@@ -18,11 +18,11 @@ local VehicleConfig = {
 		{
 			id = "handvac_scooter",
 			name = "Hand-Vac Rover",
-			cost = 180,
-			carryCapacity = 120,
-			scoopPower = 18,
-			cooldown = 0.85,
-			speed = 22,
+			cost = 480,
+			carryCapacity = 240,
+			scoopPower = 24,
+			cooldown = 0.55,
+			speed = 23,
 			desc = "Compact scooter with mounted hand-vacuum & sand hopper.",
 			color = Color3.fromRGB(64, 158, 235),
 			accentColor = Color3.fromRGB(115, 240, 255),
@@ -30,11 +30,11 @@ local VehicleConfig = {
 		{
 			id = "dune_buggy",
 			name = "Dune Vacuum Buggy",
-			cost = 650,
-			carryCapacity = 420,
-			scoopPower = 55,
-			cooldown = 1.05,
-			speed = 26,
+			cost = 1500,
+			carryCapacity = 680,
+			scoopPower = 65,
+			cooldown = 0.52,
+			speed = 27,
 			desc = "Fast off-road buggy with front sand intake & rear tank.",
 			color = Color3.fromRGB(238, 128, 52),
 			accentColor = Color3.fromRGB(255, 224, 96),
@@ -42,11 +42,11 @@ local VehicleConfig = {
 		{
 			id = "sweeper_quad",
 			name = "Sand Sweeper Quad",
-			cost = 1800,
-			carryCapacity = 1200,
-			scoopPower = 145,
-			cooldown = 1.25,
-			speed = 28,
+			cost = 3800,
+			carryCapacity = 1650,
+			scoopPower = 155,
+			cooldown = 0.48,
+			speed = 29,
 			desc = "4x4 quad with wide vacuum blade & pressurized tank.",
 			color = Color3.fromRGB(68, 198, 128),
 			accentColor = Color3.fromRGB(160, 255, 198),
@@ -54,11 +54,11 @@ local VehicleConfig = {
 		{
 			id = "suction_van",
 			name = "Desert Suction Van",
-			cost = 4800,
-			carryCapacity = 3400,
-			scoopPower = 360,
-			cooldown = 1.45,
-			speed = 27,
+			cost = 9200,
+			carryCapacity = 4200,
+			scoopPower = 320,
+			cooldown = 0.42,
+			speed = 28,
 			desc = "Armored desert van with high-flow roof turbine.",
 			color = Color3.fromRGB(158, 108, 235),
 			accentColor = Color3.fromRGB(220, 185, 255),
@@ -66,11 +66,11 @@ local VehicleConfig = {
 		{
 			id = "heavy_rig",
 			name = "Heavy Vacuum Rig",
-			cost = 12500,
-			carryCapacity = 9000,
-			scoopPower = 850,
-			cooldown = 1.70,
-			speed = 26,
+			cost = 21000,
+			carryCapacity = 10500,
+			scoopPower = 620,
+			cooldown = 0.36,
+			speed = 27,
 			desc = "Industrial 6-wheeler with huge rear sand silo.",
 			color = Color3.fromRGB(214, 72, 62),
 			accentColor = Color3.fromRGB(255, 198, 92),
@@ -78,11 +78,11 @@ local VehicleConfig = {
 		{
 			id = "mega_twin_truck",
 			name = "Twin-Suction Mega Truck",
-			cost = 32000,
-			carryCapacity = 25000,
-			scoopPower = 2200,
-			cooldown = 1.95,
-			speed = 28,
+			cost = 46000,
+			carryCapacity = 26000,
+			scoopPower = 1250,
+			cooldown = 0.30,
+			speed = 29,
 			desc = "Massive truck with double suction turbines & mega tank!",
 			color = Color3.fromRGB(245, 188, 48),
 			accentColor = Color3.fromRGB(115, 245, 255),
@@ -90,16 +90,16 @@ local VehicleConfig = {
 	} :: { VehicleDef },
 }
 
+local VEHICLES_BY_ID: { [string]: VehicleDef } = {}
+for _, v in VehicleConfig.VEHICLES do
+	VEHICLES_BY_ID[v.id] = v
+end
+
 function VehicleConfig.GetById(id: string?): VehicleDef?
 	if not id then
 		return nil
 	end
-	for _, v in ipairs(VehicleConfig.VEHICLES) do
-		if v.id == id then
-			return v
-		end
-	end
-	return nil
+	return VEHICLES_BY_ID[id]
 end
 
 return VehicleConfig

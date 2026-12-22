@@ -4,6 +4,7 @@ local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
@@ -26,6 +27,39 @@ function SaharaController.Init()
 	local inSahara = false
 	local isHolding = false
 	local lastLocalScoop = 0
+	local activeEventName = ""
+	local activeEventEndTime = 0
+	local shopOpenedFromWorld = false
+	local lastConveyorSig = ""
+	local currentSectorName = "Basecamp Plaza"
+	local currentSectorPct = 0
+
+	local function formatNum(n: number): string
+		local absN = math.abs(n)
+		if absN >= 1_000_000_000 then
+			return string.format("%.2fB", n / 1_000_000_000)
+		elseif absN >= 1_000_000 then
+			return string.format("%.2fM", n / 1_000_000)
+		elseif absN >= 10_000 then
+			return string.format("%.1fK", n / 1_000)
+		end
+		return tostring(math.floor(n + 0.5))
+	end
+
+	local function animateModalOpen(frame: Frame)
+		local scale = frame:FindFirstChild("ModalPopScale") :: UIScale?
+		if not scale then
+			local s = Instance.new("UIScale")
+			s.Name = "ModalPopScale"
+			s.Parent = frame
+			scale = s
+		end
+		(scale :: UIScale).Scale = 0.86
+		frame.Visible = true
+		TweenService:Create(scale :: UIScale, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+			Scale = 1,
+		}):Play()
+	end
 	local playerStats = {
 		coins = 0,
 		carriedGrains = 0,
@@ -61,6 +95,7 @@ function SaharaController.Init()
 		robuxLuckLevel = 0,
 		robuxGlassPriceLevel = 0,
 		toolName = "Bare Hands",
+		toolArchetype = "hand",
 		containerName = "Bare Hands",
 		totalGrains = 0,
 		upgrades = {
@@ -106,50 +141,58 @@ function SaharaController.Init()
 		Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(updateResponsiveScale)
 	end
 
-	local function playSfx(soundId: string, volume: number, pitch: number?)
+	local sfxPool: { Sound } = {}
+	local sfxPoolIdx = 1
+	for i = 1, 6 do
 		local s = Instance.new("Sound")
+		s.Name = "SfxPool_" .. tostring(i)
+		s.Parent = screenGui
+		sfxPool[i] = s
+	end
+
+	local function playSfx(soundId: string, volume: number, pitch: number?)
+		local s = sfxPool[sfxPoolIdx]
+		sfxPoolIdx = (sfxPoolIdx % #sfxPool) + 1
 		s.SoundId = soundId
 		s.Volume = volume
 		s.PlaybackSpeed = pitch or 1
-		s.Parent = screenGui
+		s.TimePosition = 0
 		s:Play()
-		task.delay(1.5, function()
-			if s.Parent then
-				s:Destroy()
-			end
-		end)
 	end
 
 	local function spawnCoinPopup(amount: number)
 		local popup = Instance.new("TextLabel")
-		popup.Size = UDim2.fromOffset(180, 32)
-		popup.Position = UDim2.new(0.5, math.random(-60, 60), 0, 146)
+		popup.Size = UDim2.fromOffset(200, 30)
+		popup.Position = UDim2.new(0.5, math.random(-70, 70), 0, 136)
 		popup.AnchorPoint = Vector2.new(0.5, 0)
 		popup.BackgroundTransparency = 1
 		popup.Font = Enum.Font.GothamBlack
-		popup.Text = string.format("+%d Coins!", amount)
+		popup.Text = string.format("+%s Coins!", formatNum(amount))
 		popup.TextColor3 = Color3.fromRGB(115, 255, 160)
 		popup.TextStrokeTransparency = 0.2
 		popup.TextScaled = true
 		popup.ZIndex = 25
 		popup.Parent = screenGui
-		task.spawn(function()
-			for i = 1, 18 do
-				task.wait(0.03)
-				popup.Position = popup.Position - UDim2.fromOffset(0, 2)
-				popup.TextTransparency = i / 18
+		local tw = TweenService:Create(popup, TweenInfo.new(0.65, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Position = popup.Position - UDim2.fromOffset(0, 46),
+			TextTransparency = 1,
+			TextStrokeTransparency = 1,
+		})
+		tw:Play()
+		tw.Completed:Connect(function()
+			if popup.Parent then
+				popup:Destroy()
 			end
-			popup:Destroy()
 		end)
 	end
 
-	-- Top-center Progress & Stats HUD
+	-- Top-center Compact Progress & Stats HUD
 	local hudFrame = Instance.new("Frame")
 	hudFrame.Name = "HudFrame"
-	hudFrame.Size = UDim2.fromOffset(420, 152)
-	hudFrame.Position = UDim2.new(0.5, 0, 0, 14)
+	hudFrame.Size = UDim2.fromOffset(436, 118)
+	hudFrame.Position = UDim2.new(0.5, 0, 0, 10)
 	hudFrame.AnchorPoint = Vector2.new(0.5, 0)
-	hudFrame.BackgroundColor3 = Color3.fromRGB(26, 22, 18)
+	hudFrame.BackgroundColor3 = Color3.fromRGB(22, 19, 16)
 	hudFrame.BackgroundTransparency = 0.14
 	hudFrame.Parent = screenGui
 
@@ -159,23 +202,37 @@ function SaharaController.Init()
 
 	local hudStroke = Instance.new("UIStroke")
 	hudStroke.Color = Color3.fromRGB(240, 194, 96)
-	hudStroke.Thickness = 2
+	hudStroke.Thickness = 1.5
+	hudStroke.Transparency = 0.25
 	hudStroke.Parent = hudFrame
 
+	-- Row 1: Global Progress (left) + Current Sector (right)
 	local progressLabel = Instance.new("TextLabel")
-	progressLabel.Size = UDim2.new(1, -24, 0, 24)
-	progressLabel.Position = UDim2.fromOffset(12, 8)
+	progressLabel.Size = UDim2.new(0.48, -12, 0, 20)
+	progressLabel.Position = UDim2.fromOffset(12, 7)
 	progressLabel.BackgroundTransparency = 1
 	progressLabel.Font = Enum.Font.GothamBlack
-	progressLabel.Text = "SAHARA CLEANED: 0.00%"
+	progressLabel.Text = "SAHARA: 0.00%"
 	progressLabel.TextColor3 = Color3.fromRGB(255, 228, 145)
+	progressLabel.TextXAlignment = Enum.TextXAlignment.Left
 	progressLabel.TextScaled = true
 	progressLabel.Parent = hudFrame
 
+	local sectorLabel = Instance.new("TextLabel")
+	sectorLabel.Size = UDim2.new(0.52, -12, 0, 18)
+	sectorLabel.Position = UDim2.new(0.48, 0, 0, 8)
+	sectorLabel.BackgroundTransparency = 1
+	sectorLabel.Font = Enum.Font.GothamBold
+	sectorLabel.Text = "Basecamp Plaza (0.0%)"
+	sectorLabel.TextColor3 = Color3.fromRGB(205, 190, 152)
+	sectorLabel.TextXAlignment = Enum.TextXAlignment.Right
+	sectorLabel.TextScaled = true
+	sectorLabel.Parent = hudFrame
+
 	local barBg = Instance.new("Frame")
-	barBg.Size = UDim2.new(1, -24, 0, 10)
-	barBg.Position = UDim2.fromOffset(12, 34)
-	barBg.BackgroundColor3 = Color3.fromRGB(54, 46, 38)
+	barBg.Size = UDim2.new(1, -24, 0, 7)
+	barBg.Position = UDim2.fromOffset(12, 30)
+	barBg.BackgroundColor3 = Color3.fromRGB(50, 43, 36)
 	barBg.BorderSizePixel = 0
 	barBg.Parent = hudFrame
 	local barBgCorner = Instance.new("UICorner")
@@ -191,66 +248,54 @@ function SaharaController.Init()
 	barFillCorner.CornerRadius = UDim.new(1, 0)
 	barFillCorner.Parent = barFill
 
-	local coinsLabel = Instance.new("TextLabel")
-	coinsLabel.Size = UDim2.new(0.34, -10, 0, 22)
-	coinsLabel.Position = UDim2.fromOffset(12, 50)
-	coinsLabel.BackgroundTransparency = 1
-	coinsLabel.Font = Enum.Font.GothamBold
-	coinsLabel.Text = "Coins: 0"
-	coinsLabel.TextColor3 = Color3.fromRGB(128, 242, 168)
-	coinsLabel.TextXAlignment = Enum.TextXAlignment.Left
-	coinsLabel.TextScaled = true
-	coinsLabel.Parent = hudFrame
+	-- Row 2: 3 Clean Stat Pills (Coins | Sand Carry | Glass Panels)
+	local function makeStatPill(xScale: number, widthScale: number, textColor: Color3, defaultText: string): TextLabel
+		local pill = Instance.new("Frame")
+		pill.Size = UDim2.new(widthScale, -6, 0, 30)
+		pill.Position = UDim2.new(xScale, 3, 0, 44)
+		pill.BackgroundColor3 = Color3.fromRGB(34, 29, 24)
+		pill.BackgroundTransparency = 0.2
+		pill.Parent = hudFrame
+		local c = Instance.new("UICorner")
+		c.CornerRadius = UDim.new(0, 8)
+		c.Parent = pill
 
-	local glassLabel = Instance.new("TextLabel")
-	glassLabel.Size = UDim2.new(0.32, -8, 0, 22)
-	glassLabel.Position = UDim2.new(0.34, 4, 0, 50)
-	glassLabel.BackgroundTransparency = 1
-	glassLabel.Font = Enum.Font.GothamBold
-	glassLabel.Text = "Glass: 0"
-	glassLabel.TextColor3 = Color3.fromRGB(115, 232, 255)
-	glassLabel.TextXAlignment = Enum.TextXAlignment.Center
-	glassLabel.TextScaled = true
-	glassLabel.Parent = hudFrame
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.new(1, -10, 1, -6)
+		lbl.Position = UDim2.fromOffset(5, 3)
+		lbl.BackgroundTransparency = 1
+		lbl.Font = Enum.Font.GothamBlack
+		lbl.Text = defaultText
+		lbl.TextColor3 = textColor
+		lbl.TextScaled = true
+		lbl.Parent = pill
+		return lbl
+	end
 
-	local powerLabel = Instance.new("TextLabel")
-	powerLabel.Size = UDim2.new(0.34, -12, 0, 22)
-	powerLabel.Position = UDim2.new(0.66, 0, 0, 50)
-	powerLabel.BackgroundTransparency = 1
-	powerLabel.Font = Enum.Font.GothamBold
-	powerLabel.Text = "Power: 1/dig"
-	powerLabel.TextColor3 = Color3.fromRGB(232, 232, 232)
-	powerLabel.TextXAlignment = Enum.TextXAlignment.Right
-	powerLabel.TextScaled = true
-	powerLabel.Parent = hudFrame
+	local coinsLabel = makeStatPill(0.02, 0.30, Color3.fromRGB(128, 242, 168), "Coins: 0")
+	local holdingLabel = makeStatPill(0.32, 0.42, Color3.fromRGB(255, 220, 128), "Sand: 0 / 12")
+	local glassLabel = makeStatPill(0.74, 0.24, Color3.fromRGB(115, 232, 255), "Glass: 0")
 
-	local holdingLabel = Instance.new("TextLabel")
-	holdingLabel.Size = UDim2.new(1, -24, 0, 20)
-	holdingLabel.Position = UDim2.fromOffset(12, 76)
-	holdingLabel.BackgroundTransparency = 1
-	holdingLabel.Font = Enum.Font.GothamBlack
-	holdingLabel.Text = "Sand: 0 / 1 grains"
-	holdingLabel.TextColor3 = Color3.fromRGB(255, 220, 128)
-	holdingLabel.TextScaled = true
-	holdingLabel.Parent = hudFrame
-
+	-- Row 3: Compact 2-Column Status Strip (Furnace | Heat)
 	local furnaceStatusLabel = Instance.new("TextLabel")
-	furnaceStatusLabel.Size = UDim2.new(1, -24, 0, 20)
-	furnaceStatusLabel.Position = UDim2.fromOffset(12, 99)
+	furnaceStatusLabel.Size = UDim2.new(0.54, -14, 0, 22)
+	furnaceStatusLabel.Position = UDim2.fromOffset(12, 84)
 	furnaceStatusLabel.BackgroundTransparency = 1
 	furnaceStatusLabel.Font = Enum.Font.GothamBold
 	furnaceStatusLabel.Text = "Furnace: Idle"
 	furnaceStatusLabel.TextColor3 = Color3.fromRGB(255, 178, 96)
+	furnaceStatusLabel.TextXAlignment = Enum.TextXAlignment.Left
 	furnaceStatusLabel.TextScaled = true
 	furnaceStatusLabel.Parent = hudFrame
 
 	local heatLabel = Instance.new("TextLabel")
-	heatLabel.Size = UDim2.new(1, -24, 0, 18)
-	heatLabel.Position = UDim2.fromOffset(12, 124)
+	heatLabel.Size = UDim2.new(0.46, -14, 0, 22)
+	heatLabel.Position = UDim2.new(0.54, 2, 0, 84)
 	heatLabel.BackgroundTransparency = 1
 	heatLabel.Font = Enum.Font.GothamBlack
-	heatLabel.Text = "IN SHADE (0% Heat)"
+	heatLabel.Text = "Shade (0%)"
 	heatLabel.TextColor3 = Color3.fromRGB(130, 235, 255)
+	heatLabel.TextXAlignment = Enum.TextXAlignment.Right
 	heatLabel.TextScaled = true
 	heatLabel.Parent = hudFrame
 
@@ -264,11 +309,11 @@ function SaharaController.Init()
 	heatVignette.Visible = false
 	heatVignette.Parent = screenGui
 
-	-- Global Random Event Banner below top HUD
+	-- Global Random Event Banner cleanly below top HUD
 	local eventBanner = Instance.new("TextLabel")
 	eventBanner.Name = "GlobalEventBanner"
-	eventBanner.Size = UDim2.fromOffset(360, 28)
-	eventBanner.Position = UDim2.new(0.5, 0, 0, 170)
+	eventBanner.Size = UDim2.fromOffset(360, 26)
+	eventBanner.Position = UDim2.new(0.5, 0, 0, 136)
 	eventBanner.AnchorPoint = Vector2.new(0.5, 0)
 	eventBanner.BackgroundColor3 = Color3.fromRGB(48, 28, 72)
 	eventBanner.BackgroundTransparency = 0.12
@@ -282,107 +327,115 @@ function SaharaController.Init()
 	evCorner.CornerRadius = UDim.new(0, 8)
 	evCorner.Parent = eventBanner
 
-	-- Top-left ESC Return hint pill (also clickable on mobile)
-	local escHintBtn = Instance.new("TextButton")
-	escHintBtn.Name = "EscHintButton"
-	escHintBtn.Size = UDim2.fromOffset(220, 34)
-	escHintBtn.Position = UDim2.fromOffset(16, 62)
-	escHintBtn.BackgroundColor3 = Color3.fromRGB(26, 22, 18)
-	escHintBtn.BackgroundTransparency = 0.2
-	escHintBtn.Font = Enum.Font.GothamBold
-	escHintBtn.Text = "Press [ESC] to Return to Lobby"
-	escHintBtn.TextColor3 = Color3.fromRGB(235, 224, 196)
-	escHintBtn.TextScaled = true
-	escHintBtn.Parent = screenGui
+	-- Top-left Compact Utility Bar (LOBBY + UNSTUCK [U], clears Roblox Experience Controls)
+	local utilityBar = Instance.new("Frame")
+	utilityBar.Name = "TopLeftUtilityBar"
+	utilityBar.Size = UDim2.fromOffset(204, 32)
+	utilityBar.Position = UDim2.fromOffset(16, 66)
+	utilityBar.BackgroundTransparency = 1
+	utilityBar.Parent = screenGui
+	local utilLayout = Instance.new("UIListLayout")
+	utilLayout.FillDirection = Enum.FillDirection.Horizontal
+	utilLayout.Padding = UDim.new(0, 8)
+	utilLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	utilLayout.Parent = utilityBar
 
-	local escHintCorner = Instance.new("UICorner")
-	escHintCorner.CornerRadius = UDim.new(0, 8)
-	escHintCorner.Parent = escHintBtn
-	local escHintPad = Instance.new("UIPadding")
-	escHintPad.PaddingLeft = UDim.new(0, 10)
-	escHintPad.PaddingRight = UDim.new(0, 10)
-	escHintPad.Parent = escHintBtn
+	local lobbyBtn = Instance.new("TextButton")
+	lobbyBtn.Name = "LobbyButton"
+	lobbyBtn.LayoutOrder = 1
+	lobbyBtn.Size = UDim2.fromOffset(82, 32)
+	lobbyBtn.BackgroundColor3 = Color3.fromRGB(26, 22, 18)
+	lobbyBtn.BackgroundTransparency = 0.15
+	lobbyBtn.Font = Enum.Font.GothamBold
+	lobbyBtn.Text = "LOBBY"
+	lobbyBtn.TextColor3 = Color3.fromRGB(240, 214, 150)
+	lobbyBtn.TextScaled = true
+	lobbyBtn.Parent = utilityBar
+	local lobbyBtnCorner = Instance.new("UICorner")
+	lobbyBtnCorner.CornerRadius = UDim.new(0, 8)
+	lobbyBtnCorner.Parent = lobbyBtn
+	local lobbyBtnStroke = Instance.new("UIStroke")
+	lobbyBtnStroke.Color = Color3.fromRGB(240, 194, 96)
+	lobbyBtnStroke.Thickness = 1.2
+	lobbyBtnStroke.Transparency = 0.4
+	lobbyBtnStroke.Parent = lobbyBtn
+	local lobbyBtnPad = Instance.new("UIPadding")
+	lobbyBtnPad.PaddingLeft = UDim.new(0, 8)
+	lobbyBtnPad.PaddingRight = UDim.new(0, 8)
+	lobbyBtnPad.PaddingTop = UDim.new(0, 5)
+	lobbyBtnPad.PaddingBottom = UDim.new(0, 5)
+	lobbyBtnPad.Parent = lobbyBtn
 
-	-- Quick Store (R$) button
-	local openStoreBtn = Instance.new("TextButton")
-	openStoreBtn.Name = "OpenStoreButton"
-	openStoreBtn.Size = UDim2.fromOffset(128, 36)
-	openStoreBtn.Position = UDim2.new(1, -16, 0, 62)
-	openStoreBtn.AnchorPoint = Vector2.new(1, 0)
-	openStoreBtn.BackgroundColor3 = Color3.fromRGB(56, 200, 120)
-	openStoreBtn.Font = Enum.Font.GothamBlack
-	openStoreBtn.Text = "STORE (R$)"
-	openStoreBtn.TextColor3 = Color3.fromRGB(16, 26, 18)
-	openStoreBtn.TextScaled = true
-	openStoreBtn.Parent = screenGui
-	local storeBtnCorner = Instance.new("UICorner")
-	storeBtnCorner.CornerRadius = UDim.new(0, 8)
-	storeBtnCorner.Parent = openStoreBtn
+	local unstuckBtn = Instance.new("TextButton")
+	unstuckBtn.Name = "UnstuckButton"
+	unstuckBtn.LayoutOrder = 2
+	unstuckBtn.Size = UDim2.fromOffset(112, 32)
+	unstuckBtn.BackgroundColor3 = Color3.fromRGB(24, 32, 36)
+	unstuckBtn.BackgroundTransparency = 0.15
+	unstuckBtn.Font = Enum.Font.GothamBold
+	unstuckBtn.Text = "UNSTUCK [U]"
+	unstuckBtn.TextColor3 = Color3.fromRGB(130, 235, 255)
+	unstuckBtn.TextScaled = true
+	unstuckBtn.Parent = utilityBar
+	local unstuckBtnCorner = Instance.new("UICorner")
+	unstuckBtnCorner.CornerRadius = UDim.new(0, 8)
+	unstuckBtnCorner.Parent = unstuckBtn
+	local unstuckBtnStroke = Instance.new("UIStroke")
+	unstuckBtnStroke.Color = Color3.fromRGB(92, 214, 245)
+	unstuckBtnStroke.Thickness = 1.2
+	unstuckBtnStroke.Transparency = 0.4
+	unstuckBtnStroke.Parent = unstuckBtn
+	local unstuckBtnPad = Instance.new("UIPadding")
+	unstuckBtnPad.PaddingLeft = UDim.new(0, 8)
+	unstuckBtnPad.PaddingRight = UDim.new(0, 8)
+	unstuckBtnPad.PaddingTop = UDim.new(0, 5)
+	unstuckBtnPad.PaddingBottom = UDim.new(0, 5)
+	unstuckBtnPad.Parent = unstuckBtn
 
-	-- Relics Index button
-	local openRelicsBtn = Instance.new("TextButton")
-	openRelicsBtn.Name = "OpenRelicsButton"
-	openRelicsBtn.Size = UDim2.fromOffset(128, 34)
-	openRelicsBtn.Position = UDim2.new(1, -16, 0, 104)
-	openRelicsBtn.AnchorPoint = Vector2.new(1, 0)
-	openRelicsBtn.BackgroundColor3 = Color3.fromRGB(165, 110, 245)
-	openRelicsBtn.Font = Enum.Font.GothamBlack
-	openRelicsBtn.Text = "RELICS (0/12)"
-	openRelicsBtn.TextColor3 = Color3.new(1, 1, 1)
-	openRelicsBtn.TextScaled = true
-	openRelicsBtn.Parent = screenGui
-	local relicsBtnCorner = Instance.new("UICorner")
-	relicsBtnCorner.CornerRadius = UDim.new(0, 8)
-	relicsBtnCorner.Parent = openRelicsBtn
+	-- Right-side Unified Action Stack (auto-collapses hidden buttons with zero gaps)
+	local rightActionBar = Instance.new("Frame")
+	rightActionBar.Name = "RightActionBar"
+	rightActionBar.Size = UDim2.fromOffset(138, 260)
+	rightActionBar.Position = UDim2.new(1, -16, 0, 66)
+	rightActionBar.AnchorPoint = Vector2.new(1, 0)
+	rightActionBar.BackgroundTransparency = 1
+	rightActionBar.Parent = screenGui
+	local rightLayout = Instance.new("UIListLayout")
+	rightLayout.Padding = UDim.new(0, 7)
+	rightLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
+	rightLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	rightLayout.Parent = rightActionBar
 
-	-- Prestige Ready shortcut button
-	local prestigeReadyBtn = Instance.new("TextButton")
-	prestigeReadyBtn.Name = "PrestigeReadyButton"
-	prestigeReadyBtn.Size = UDim2.fromOffset(148, 34)
-	prestigeReadyBtn.Position = UDim2.new(1, -16, 0, 144)
-	prestigeReadyBtn.AnchorPoint = Vector2.new(1, 0)
-	prestigeReadyBtn.BackgroundColor3 = Color3.fromRGB(245, 148, 46)
-	prestigeReadyBtn.Font = Enum.Font.GothamBlack
-	prestigeReadyBtn.Text = "PRESTIGE READY!"
-	prestigeReadyBtn.TextColor3 = Color3.fromRGB(24, 16, 10)
-	prestigeReadyBtn.TextScaled = true
-	prestigeReadyBtn.Visible = false
-	prestigeReadyBtn.Parent = screenGui
-	local prReadyCorner = Instance.new("UICorner")
-	prReadyCorner.CornerRadius = UDim.new(0, 8)
-	prReadyCorner.Parent = prestigeReadyBtn
+	local function makeSideButton(name: string, order: number, text: string, bgColor: Color3, textColor: Color3): TextButton
+		local btn = Instance.new("TextButton")
+		btn.Name = name
+		btn.LayoutOrder = order
+		btn.Size = UDim2.fromOffset(136, 34)
+		btn.BackgroundColor3 = bgColor
+		btn.Font = Enum.Font.GothamBlack
+		btn.Text = text
+		btn.TextColor3 = textColor
+		btn.TextScaled = true
+		btn.Parent = rightActionBar
+		local c = Instance.new("UICorner")
+		c.CornerRadius = UDim.new(0, 8)
+		c.Parent = btn
+		local p = Instance.new("UIPadding")
+		p.PaddingLeft = UDim.new(0, 8)
+		p.PaddingRight = UDim.new(0, 8)
+		p.PaddingTop = UDim.new(0, 4)
+		p.PaddingBottom = UDim.new(0, 4)
+		p.Parent = btn
+		return btn
+	end
 
-	-- Garage & Vehicle Toggle buttons
-	local openGarageBtn = Instance.new("TextButton")
-	openGarageBtn.Name = "OpenGarageButton"
-	openGarageBtn.Size = UDim2.fromOffset(128, 34)
-	openGarageBtn.Position = UDim2.new(1, -16, 0, 184)
-	openGarageBtn.AnchorPoint = Vector2.new(1, 0)
-	openGarageBtn.BackgroundColor3 = Color3.fromRGB(64, 158, 235)
-	openGarageBtn.Font = Enum.Font.GothamBlack
-	openGarageBtn.Text = "GARAGE"
-	openGarageBtn.TextColor3 = Color3.fromRGB(14, 22, 32)
-	openGarageBtn.TextScaled = true
-	openGarageBtn.Parent = screenGui
-	local ogCorner = Instance.new("UICorner")
-	ogCorner.CornerRadius = UDim.new(0, 8)
-	ogCorner.Parent = openGarageBtn
-
-	local toggleVehicleBtn = Instance.new("TextButton")
-	toggleVehicleBtn.Name = "ToggleVehicleButton"
-	toggleVehicleBtn.Size = UDim2.fromOffset(148, 34)
-	toggleVehicleBtn.Position = UDim2.new(1, -16, 0, 224)
-	toggleVehicleBtn.AnchorPoint = Vector2.new(1, 0)
-	toggleVehicleBtn.BackgroundColor3 = Color3.fromRGB(115, 232, 255)
-	toggleVehicleBtn.Font = Enum.Font.GothamBlack
-	toggleVehicleBtn.Text = "[V] DRIVE CAR"
-	toggleVehicleBtn.TextColor3 = Color3.fromRGB(14, 24, 30)
-	toggleVehicleBtn.TextScaled = true
+	local openStoreBtn = makeSideButton("OpenStoreButton", 1, "STORE (R$)", Color3.fromRGB(56, 200, 120), Color3.fromRGB(16, 26, 18))
+	local openRelicsBtn = makeSideButton("OpenRelicsButton", 2, "RELICS (0/12)", Color3.fromRGB(152, 102, 232), Color3.new(1, 1, 1))
+	local openGarageBtn = makeSideButton("OpenGarageButton", 3, "GARAGE", Color3.fromRGB(64, 158, 235), Color3.fromRGB(14, 22, 32))
+	local toggleVehicleBtn = makeSideButton("ToggleVehicleButton", 4, "[V] DRIVE CAR", Color3.fromRGB(115, 232, 255), Color3.fromRGB(14, 24, 30))
 	toggleVehicleBtn.Visible = false
-	toggleVehicleBtn.Parent = screenGui
-	local tvCorner = Instance.new("UICorner")
-	tvCorner.CornerRadius = UDim.new(0, 8)
-	tvCorner.Parent = toggleVehicleBtn
+	local prestigeReadyBtn = makeSideButton("PrestigeReadyButton", 5, "PRESTIGE!", Color3.fromRGB(245, 148, 46), Color3.fromRGB(24, 16, 10))
+	prestigeReadyBtn.Visible = false
 
 	-- Garage Modal
 	local garageModal = Instance.new("Frame")
@@ -444,7 +497,7 @@ function SaharaController.Init()
 	gListLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	gListLayout.Parent = garageScroll
 
-	local vehicleRowRefs: { [string]: { info: TextLabel, btn: TextButton } } = {}
+	local vehicleRowRefs: { [string]: TextButton } = {}
 	for idx, veh in ipairs(VehicleConfig.VEHICLES) do
 		local row = Instance.new("Frame")
 		row.LayoutOrder = idx
@@ -502,28 +555,37 @@ function SaharaController.Init()
 				remotes.BuyVehicle:FireServer(veh.id)
 			end
 		end)
-		vehicleRowRefs[veh.id] = { info = rInfo, btn = vBtn }
+		vehicleRowRefs[veh.id] = vBtn
 	end
 
-	local function refreshGarageUI()
+	local function refreshGarageUI(forceModal: boolean?)
 		local ownsAny = false
 		for _, veh in ipairs(VehicleConfig.VEHICLES) do
-			local ref = vehicleRowRefs[veh.id]
-			if ref then
-				if playerStats.ownedVehicles[veh.id] then
-					ownsAny = true
-					local isDriving = playerStats.inVehicle and playerStats.equippedVehicleId == veh.id
-					ref.btn.Text = if isDriving then "EXIT" else "DRIVE"
-					ref.btn.BackgroundColor3 = if isDriving then Color3.fromRGB(235, 118, 66) else Color3.fromRGB(92, 214, 255)
-				else
-					ref.btn.Text = string.format("BUY %dc", veh.cost)
-					ref.btn.BackgroundColor3 = if playerStats.coins >= veh.cost then Color3.fromRGB(56, 214, 130) else Color3.fromRGB(92, 86, 78)
-				end
+			if playerStats.ownedVehicles[veh.id] then
+				ownsAny = true
+				break
 			end
 		end
 		toggleVehicleBtn.Visible = ownsAny or (playerStats.equippedVehicleId ~= nil)
 		toggleVehicleBtn.Text = if playerStats.inVehicle then "[V] EXIT CAR" else "[V] DRIVE CAR"
 		toggleVehicleBtn.BackgroundColor3 = if playerStats.inVehicle then Color3.fromRGB(235, 118, 66) else Color3.fromRGB(115, 232, 255)
+
+		if not (forceModal or garageModal.Visible) then
+			return
+		end
+		for _, veh in ipairs(VehicleConfig.VEHICLES) do
+			local btn = vehicleRowRefs[veh.id]
+			if btn then
+				if playerStats.ownedVehicles[veh.id] then
+					local isDriving = playerStats.inVehicle and playerStats.equippedVehicleId == veh.id
+					btn.Text = if isDriving then "EXIT" else "DRIVE"
+					btn.BackgroundColor3 = if isDriving then Color3.fromRGB(235, 118, 66) else Color3.fromRGB(92, 214, 255)
+				else
+					btn.Text = string.format("BUY %dc", veh.cost)
+					btn.BackgroundColor3 = if playerStats.coins >= veh.cost then Color3.fromRGB(56, 214, 130) else Color3.fromRGB(92, 86, 78)
+				end
+			end
+		end
 	end
 
 	-- Relics Modal
@@ -747,15 +809,10 @@ function SaharaController.Init()
 	end)
 
 	local relicsGrid = Instance.new("UIGridLayout")
-	relicsGrid.CellSize = UDim2.fromOffset(126, 92)
+	relicsGrid.CellSize = UDim2.fromOffset(126, 118)
 	relicsGrid.CellPadding = UDim2.fromOffset(8, 8)
 	relicsGrid.SortOrder = Enum.SortOrder.LayoutOrder
 	relicsGrid.Parent = relicsScroll
-
-	local relicGrid = relicsGrid or relicsScroll:FindFirstChildOfClass("UIGridLayout")
-	if relicGrid then
-		relicGrid.CellSize = UDim2.fromOffset(126, 118)
-	end
 	local relicCardRefs: { [string]: { title: TextLabel, sub: TextLabel, btn: TextButton, frame: Frame } } = {}
 	for idx, relic in ipairs(RelicConfig.RELICS) do
 		local card = Instance.new("Frame")
@@ -826,13 +883,13 @@ function SaharaController.Init()
 		relicCardRefs[relic.id] = { title = cTitle, sub = cSub, btn = eqBtn, frame = card }
 	end
 
-	-- Toast notification banner
+	-- Toast notification banner (cleanly below EventBanner, zero overlap)
 	local toastLabel = Instance.new("TextLabel")
 	toastLabel.Name = "ToastBanner"
-	toastLabel.Size = UDim2.fromOffset(420, 38)
-	toastLabel.Position = UDim2.new(0.5, 0, 0, 150)
+	toastLabel.Size = UDim2.fromOffset(420, 32)
+	toastLabel.Position = UDim2.new(0.5, 0, 0, 168)
 	toastLabel.AnchorPoint = Vector2.new(0.5, 0)
-	toastLabel.BackgroundColor3 = Color3.fromRGB(32, 46, 36)
+	toastLabel.BackgroundColor3 = Color3.fromRGB(28, 42, 32)
 	toastLabel.BackgroundTransparency = 0.1
 	toastLabel.Font = Enum.Font.GothamBlack
 	toastLabel.Text = ""
@@ -842,18 +899,18 @@ function SaharaController.Init()
 	toastLabel.ZIndex = 20
 	toastLabel.Parent = screenGui
 	local toastCorner = Instance.new("UICorner")
-	toastCorner.CornerRadius = UDim.new(0, 10)
+	toastCorner.CornerRadius = UDim.new(0, 8)
 	toastCorner.Parent = toastLabel
 	local toastStroke = Instance.new("UIStroke")
 	toastStroke.Color = Color3.fromRGB(80, 235, 145)
-	toastStroke.Thickness = 2
+	toastStroke.Thickness = 1.5
 	toastStroke.Parent = toastLabel
 
-	-- Reusable Specific Sand Part HP Bar (BillboardGui)
+	-- Minimal World Sand Target Pill (replaces static fake health bar)
 	local sandHpBar = Instance.new("BillboardGui")
 	sandHpBar.Name = "SandHpBar"
-	sandHpBar.Size = UDim2.fromOffset(180, 48)
-	sandHpBar.StudsOffsetWorldSpace = Vector3.new(0, 3.5, 0)
+	sandHpBar.Size = UDim2.fromOffset(168, 28)
+	sandHpBar.StudsOffsetWorldSpace = Vector3.new(0, 2.8, 0)
 	sandHpBar.AlwaysOnTop = true
 	sandHpBar.Enabled = false
 	sandHpBar.Parent = playerGui
@@ -861,7 +918,7 @@ function SaharaController.Init()
 	local hpBg = Instance.new("Frame")
 	hpBg.Size = UDim2.fromScale(1, 1)
 	hpBg.BackgroundColor3 = Color3.fromRGB(22, 18, 14)
-	hpBg.BackgroundTransparency = 0.15
+	hpBg.BackgroundTransparency = 0.18
 	hpBg.Parent = sandHpBar
 	local hpCorner = Instance.new("UICorner")
 	hpCorner.CornerRadius = UDim.new(0, 8)
@@ -872,33 +929,14 @@ function SaharaController.Init()
 	hpStroke.Parent = hpBg
 
 	local hpText = Instance.new("TextLabel")
-	hpText.Size = UDim2.new(1, -12, 0, 22)
-	hpText.Position = UDim2.fromOffset(6, 4)
+	hpText.Size = UDim2.new(1, -12, 1, -6)
+	hpText.Position = UDim2.fromOffset(6, 3)
 	hpText.BackgroundTransparency = 1
 	hpText.Font = Enum.Font.GothamBold
-	hpText.Text = "Sand: 0 / 0 grains"
+	hpText.Text = "DIG [LMB/E] • 2/scoop"
 	hpText.TextColor3 = Color3.new(1, 1, 1)
 	hpText.TextScaled = true
 	hpText.Parent = hpBg
-
-	local hpBarTrack = Instance.new("Frame")
-	hpBarTrack.Size = UDim2.new(1, -16, 0, 10)
-	hpBarTrack.Position = UDim2.fromOffset(8, 30)
-	hpBarTrack.BackgroundColor3 = Color3.fromRGB(58, 48, 40)
-	hpBarTrack.BorderSizePixel = 0
-	hpBarTrack.Parent = hpBg
-	local hpTrackCorner = Instance.new("UICorner")
-	hpTrackCorner.CornerRadius = UDim.new(1, 0)
-	hpTrackCorner.Parent = hpBarTrack
-
-	local hpBarFill = Instance.new("Frame")
-	hpBarFill.Size = UDim2.fromScale(1, 1)
-	hpBarFill.BackgroundColor3 = Color3.fromRGB(255, 200, 74)
-	hpBarFill.BorderSizePixel = 0
-	hpBarFill.Parent = hpBarTrack
-	local hpFillCorner = Instance.new("UICorner")
-	hpFillCorner.CornerRadius = UDim.new(1, 0)
-	hpFillCorner.Parent = hpBarFill
 
 	-- Shop Stand Upgrades Modal
 	local shopModal = Instance.new("Frame")
@@ -1438,11 +1476,11 @@ function SaharaController.Init()
 		upgradeRowRefs[key] = { info = rowInfo, btn = buyBtn }
 	end
 
-	-- Bottom-center Return-to-Lobby Bar (triggered on ESC MenuOpened or hint click)
+	-- Bottom-center Return-to-Lobby Bar (positioned cleanly above ScoopCooldownHud)
 	local returnBar = Instance.new("Frame")
 	returnBar.Name = "ReturnToLobbyBar"
 	returnBar.Size = UDim2.fromOffset(340, 68)
-	returnBar.Position = UDim2.new(0.5, 0, 1, -28)
+	returnBar.Position = UDim2.new(0.5, 0, 1, -72)
 	returnBar.AnchorPoint = Vector2.new(0.5, 1)
 	returnBar.BackgroundColor3 = Color3.fromRGB(24, 20, 16)
 	returnBar.BackgroundTransparency = 0.08
@@ -1486,11 +1524,11 @@ function SaharaController.Init()
 	stayBtnCorner.CornerRadius = UDim.new(0, 8)
 	stayBtnCorner.Parent = stayBtn
 
-	-- Bottom-right [E] SCOOP button (mobile + visual prompt)
+	-- Bottom-right [LMB / E] SCOOP button (clears mobile jump button)
 	local scoopBtn = Instance.new("TextButton")
 	scoopBtn.Name = "ScoopButton"
 	scoopBtn.Size = UDim2.fromOffset(164, 54)
-	scoopBtn.Position = UDim2.new(1, -24, 1, -28)
+	scoopBtn.Position = UDim2.new(1, -110, 1, -115)
 	scoopBtn.AnchorPoint = Vector2.new(1, 1)
 	scoopBtn.BackgroundColor3 = Color3.fromRGB(238, 178, 56)
 	scoopBtn.Font = Enum.Font.GothamBlack
@@ -1516,14 +1554,15 @@ function SaharaController.Init()
 	scoopCooldownBar.BorderSizePixel = 0
 	scoopCooldownBar.Parent = scoopBtn
 
-	-- Bottom-center Dedicated Scoop Cooldown Bar
+	-- Bottom-center Context-Aware Scoop Cooldown Bar (only visible while digging or targeting sand)
 	local cdHudFrame = Instance.new("Frame")
 	cdHudFrame.Name = "ScoopCooldownHud"
-	cdHudFrame.Size = UDim2.fromOffset(280, 34)
-	cdHudFrame.Position = UDim2.new(0.5, 0, 1, -22)
+	cdHudFrame.Size = UDim2.fromOffset(230, 26)
+	cdHudFrame.Position = UDim2.new(0.5, 0, 1, -20)
 	cdHudFrame.AnchorPoint = Vector2.new(0.5, 1)
 	cdHudFrame.BackgroundColor3 = Color3.fromRGB(24, 20, 16)
-	cdHudFrame.BackgroundTransparency = 0.15
+	cdHudFrame.BackgroundTransparency = 0.18
+	cdHudFrame.Visible = false
 	cdHudFrame.Parent = screenGui
 	local cdHudCorner = Instance.new("UICorner")
 	cdHudCorner.CornerRadius = UDim.new(0, 10)
@@ -1553,11 +1592,11 @@ function SaharaController.Init()
 	cdHudLabel.ZIndex = 2
 	cdHudLabel.Parent = cdHudFrame
 
-	-- Bottom-right [F] WATER button
+	-- Bottom-right [F] WATER button (clears mobile jump button)
 	local waterBtn = Instance.new("TextButton")
 	waterBtn.Name = "WaterButton"
 	waterBtn.Size = UDim2.fromOffset(148, 46)
-	waterBtn.Position = UDim2.new(1, -200, 1, -28)
+	waterBtn.Position = UDim2.new(1, -285, 1, -115)
 	waterBtn.AnchorPoint = Vector2.new(1, 1)
 	waterBtn.BackgroundColor3 = Color3.fromRGB(56, 178, 245)
 	waterBtn.Font = Enum.Font.GothamBlack
@@ -1668,21 +1707,21 @@ function SaharaController.Init()
 	end
 
 	local function refreshShopUI()
-		shopCoins.Text = string.format("Coins: %d | Smelt: %dx | Glass Sell: %.2fx", playerStats.coins, playerStats.robuxSmeltMult, playerStats.coinMult * playerStats.glassSellBonus)
+		shopCoins.Text = string.format("Coins: %s | Smelt: %dx | Glass Sell: %.2fx", formatNum(playerStats.coins), playerStats.robuxSmeltMult, playerStats.coinMult * playerStats.glassSellBonus)
 		local pCost = SaharaConfig.GetPrestigeCost(playerStats.prestige)
 		local curMult = 1 + playerStats.prestige * SaharaConfig.PRESTIGE_BONUS_PER_LEVEL
 		local nextMult = 1 + (playerStats.prestige + 1) * SaharaConfig.PRESTIGE_BONUS_PER_LEVEL
 		prestigeHeader.Text = string.format("SANDSTORM PRESTIGE [P%d]", playerStats.prestige)
 		prestigeDesc.Text = string.format(
-			"Resets Coins & Upgrades for permanent scaling!\nCash: %.1fx -> %.1fx | Smelt: +25%%/P | Scoop: +20%%/P\nKeeps all Relics, Relic Slots & Robux Passes.\nCost: %d Coins",
+			"Resets Coins, Upgrades, Tools & Vehicles for permanent scaling!\nCash: %.1fx -> %.1fx | Smelt: +25%%/P | Scoop: +20%%/P\nKeeps all Relics, Relic Slots & Robux Passes.\nCost: %s Coins",
 			curMult,
 			nextMult,
-			pCost
+			formatNum(pCost)
 		)
 		local canPrestige = playerStats.coins >= pCost
 		triggerPrestigeBtn.Text = if canPrestige
-			then string.format("PRESTIGE NOW (%d Coins)", pCost)
-			else string.format("NEED %d COINS", pCost)
+			then string.format("PRESTIGE NOW (%s Coins)", formatNum(pCost))
+			else string.format("NEED %s COINS", formatNum(pCost))
 		triggerPrestigeBtn.BackgroundColor3 = if canPrestige
 			then Color3.fromRGB(240, 140, 48)
 			else Color3.fromRGB(92, 86, 78)
@@ -1797,7 +1836,17 @@ function SaharaController.Init()
 		end
 	end
 
-	local function renderConveyorPanels()
+	local function renderConveyorPanels(force: boolean?)
+		local sigParts = {}
+		for _, panel in ipairs(playerStats.conveyorPanels) do
+			table.insert(sigParts, tostring(panel.id or 0) .. ":" .. tostring(panel.value or 0))
+		end
+		local sig = table.concat(sigParts, "|")
+		if not force and sig == lastConveyorSig then
+			return
+		end
+		lastConveyorSig = sig
+
 		local saharaMap = Workspace:FindFirstChild("SaharaMap")
 		local basecamp = if saharaMap then saharaMap:FindFirstChild("Basecamp") else nil
 		local stand = if basecamp then basecamp:FindFirstChild("ShopStand") else nil
@@ -1860,7 +1909,19 @@ function SaharaController.Init()
 		end
 	end
 
-	local function refreshRelicsUI()
+	local function refreshRelicsUI(forceModal: boolean?)
+		local foundCount = 0
+		for _, relic in ipairs(RelicConfig.RELICS) do
+			if playerStats.discoveredRelics[relic.id] == true then
+				foundCount += 1
+			end
+		end
+		openRelicsBtn.Text = string.format("RELICS (%d/%d)", foundCount, #RelicConfig.RELICS)
+
+		if not (forceModal or relicsModal.Visible) then
+			return
+		end
+
 		local equippedSet: { [string]: boolean } = {}
 		for _, id in ipairs(playerStats.equippedRelics) do
 			equippedSet[id] = true
@@ -1884,14 +1945,12 @@ function SaharaController.Init()
 			buyVipSlot6Btn.BackgroundColor3 = Color3.fromRGB(92, 86, 78)
 		end
 
-		local foundCount = 0
 		for _, relic in ipairs(RelicConfig.RELICS) do
 			local isFound = playerStats.discoveredRelics[relic.id] == true
 			local isEq = equippedSet[relic.id] == true
 			local ref = relicCardRefs[relic.id]
 			if ref then
 				if isFound then
-					foundCount += 1
 					ref.title.Text = relic.name
 					ref.title.TextColor3 = relic.color
 					ref.sub.Text = string.format("%s\n%s", relic.rarity, relic.bonusDesc)
@@ -1910,70 +1969,47 @@ function SaharaController.Init()
 				end
 			end
 		end
-		openRelicsBtn.Text = string.format("RELICS (%d/%d)", foundCount, #RelicConfig.RELICS)
 	end
 
-	local function refreshHudUI()
-		coinsLabel.Text = string.format("Coins: %d", playerStats.coins)
-		glassLabel.Text = string.format("Panels: %d", #playerStats.carriedPanels)
-		if playerStats.friendBonusPct > 0 then
-			powerLabel.Text = string.format("Power: %d | +%d%% Friend", playerStats.effectiveScoopPower, playerStats.friendBonusPct)
-		else
-			powerLabel.Text = string.format("Power: %d/dig", playerStats.effectiveScoopPower)
-		end
-		local maxCarry = playerStats.effectiveMaxCarry
-		if playerStats.carriedGrains >= maxCarry then
-			holdingLabel.Text = string.format("%s FULL (SLOW!) (%d / %d) — GO TO FURNACE!", string.upper(playerStats.containerName), playerStats.carriedGrains, maxCarry)
-			holdingLabel.TextColor3 = Color3.fromRGB(255, 118, 92)
-			scoopBtn.Text = "HANDS FULL!"
-		else
-			holdingLabel.Text = string.format("%s: %d / %d grains", playerStats.containerName, playerStats.carriedGrains, maxCarry)
-			holdingLabel.TextColor3 = Color3.fromRGB(255, 220, 128)
-			scoopBtn.Text = "[E] SCOOP"
-		end
+	local function refreshLightHud()
+		sectorLabel.Text = string.format("%s (%.1f%%)", currentSectorName, currentSectorPct)
 
 		local convCount = #playerStats.conveyorPanels
 		if playerStats.conveyorFull then
-			furnaceStatusLabel.Text = string.format("CONVEYOR FULL (%d/%d) — COLLECT GLASS [E]!", convCount, GlassConfig.MAX_CONVEYOR_PANELS)
+			furnaceStatusLabel.Text = string.format("BELT FULL (%d/%d) [E]!", convCount, GlassConfig.MAX_CONVEYOR_PANELS)
 			furnaceStatusLabel.TextColor3 = Color3.fromRGB(255, 98, 92)
 		elseif playerStats.activeSmelt then
 			local tier = GlassConfig.GetTierById(playerStats.activeSmelt.tierId)
 			furnaceStatusLabel.Text = string.format(
-				"Melting %s: %.1fs | Queue: %d | Belt: %d/%d",
+				"Melting %s %.1fs (Q:%d)",
 				tier.name,
 				playerStats.activeSmelt.remaining,
-				playerStats.smeltQueueCount,
-				convCount,
-				GlassConfig.MAX_CONVEYOR_PANELS
+				playerStats.smeltQueueCount
 			)
 			furnaceStatusLabel.TextColor3 = Color3.fromRGB(255, 178, 96)
 		elseif convCount > 0 then
-			furnaceStatusLabel.Text = string.format("Belt: %d/%d Panels Ready [E] | Queue: %d", convCount, GlassConfig.MAX_CONVEYOR_PANELS, playerStats.smeltQueueCount)
+			furnaceStatusLabel.Text = string.format("Belt Ready: %d/%d [E]", convCount, GlassConfig.MAX_CONVEYOR_PANELS)
 			furnaceStatusLabel.TextColor3 = Color3.fromRGB(115, 232, 255)
 		else
-			furnaceStatusLabel.Text = "Furnace: Idle (Deposit sand with [E])"
-			furnaceStatusLabel.TextColor3 = Color3.fromRGB(190, 178, 158)
+			furnaceStatusLabel.Text = "Furnace: Idle"
+			furnaceStatusLabel.TextColor3 = Color3.fromRGB(180, 170, 152)
 		end
 
-		renderConveyorPanels()
-		refreshRelicsUI()
-		refreshGarageUI()
-
 		if playerStats.hasUmbrella then
-			heatLabel.Text = "UMBRELLA PROTECTED (0% Heat)"
+			heatLabel.Text = "Umbrella (0%)"
 			heatLabel.TextColor3 = Color3.fromRGB(145, 255, 178)
 			heatVignette.Visible = false
 			waterBtn.Visible = false
 		else
 			local hPct = math.round(playerStats.heat)
 			if playerStats.inShade then
-				heatLabel.Text = string.format("IN SHADE — Cooling (%d%% Heat)", hPct)
+				heatLabel.Text = string.format("Shade (%d%%)", hPct)
 				heatLabel.TextColor3 = Color3.fromRGB(115, 232, 255)
 			elseif hPct >= 70 then
-				heatLabel.Text = string.format("SUNSTROKE DANGER: %d%% — FIND SHADE OR DRINK [F]!", hPct)
+				heatLabel.Text = string.format("HEAT %d%% [F]!", hPct)
 				heatLabel.TextColor3 = Color3.fromRGB(255, 86, 72)
 			else
-				heatLabel.Text = string.format("SUN HEAT: %d%% (Return to Basecamp Shade)", hPct)
+				heatLabel.Text = string.format("Heat: %d%%", hPct)
 				heatLabel.TextColor3 = Color3.fromRGB(255, 198, 92)
 			end
 			heatVignette.Visible = hPct >= 65
@@ -1981,6 +2017,26 @@ function SaharaController.Init()
 			waterBtn.Visible = playerStats.maxWaterSips > 0
 			waterBtn.Text = string.format("[F] WATER (%d/%d)", playerStats.waterSips, playerStats.maxWaterSips)
 		end
+	end
+
+	local function refreshHudUI()
+		coinsLabel.Text = string.format("Coins: %s", formatNum(playerStats.coins))
+		glassLabel.Text = string.format("Glass: %d", #playerStats.carriedPanels)
+		local maxCarry = playerStats.effectiveMaxCarry
+		if playerStats.carriedGrains >= maxCarry then
+			holdingLabel.Text = string.format("FULL! %s / %s", formatNum(playerStats.carriedGrains), formatNum(maxCarry))
+			holdingLabel.TextColor3 = Color3.fromRGB(255, 118, 92)
+			scoopBtn.Text = "FULL!"
+		else
+			holdingLabel.Text = string.format("Sand: %s / %s", formatNum(playerStats.carriedGrains), formatNum(maxCarry))
+			holdingLabel.TextColor3 = Color3.fromRGB(255, 220, 128)
+			scoopBtn.Text = "[E] SCOOP"
+		end
+
+		refreshLightHud()
+		renderConveyorPanels(false)
+		refreshRelicsUI()
+		refreshGarageUI()
 
 		local pCost = SaharaConfig.GetPrestigeCost(playerStats.prestige)
 		prestigeReadyBtn.Visible = playerStats.coins >= pCost
@@ -2001,28 +2057,44 @@ function SaharaController.Init()
 		end
 	end
 
-	-- Smooth Terrain target tracking
+	-- Smooth Terrain target tracking (cached constants & dirty-state to avoid per-frame UI churn)
+	local DIG_MARKER_OFFSET = Vector3.new(0, 0.14, 0)
+	local DIG_MARKER_ROT = CFrame.Angles(0, 0, math.rad(90))
+	local COLOR_SAND_MARKER = Color3.fromRGB(255, 215, 80)
+	local COLOR_PROTECTED_MARKER = Color3.fromRGB(160, 150, 130)
+	local COLOR_SAND_BAR = Color3.fromRGB(255, 200, 74)
+	local lastTargetKind = "none"
+	local lastTargetPower = -1
+	local lastTargetShopOpen = false
+
 	local function setTargetTerrain(hitPos: Vector3?, mat: Enum.Material?)
 		if hitPos and (mat == Enum.Material.Sand or mat == Enum.Material.Sandstone) then
-			digMarker.CFrame = CFrame.new(hitPos + Vector3.new(0, 0.14, 0)) * CFrame.Angles(0, 0, math.rad(90))
-			if digMarker.Parent ~= Workspace then
-				digMarker.Parent = Workspace
-			end
+			digMarker.CFrame = CFrame.new(hitPos + DIG_MARKER_OFFSET) * DIG_MARKER_ROT
 			local isProtected = (mat == Enum.Material.Sandstone)
-			digMarker.Color = if isProtected then Color3.fromRGB(160, 150, 130) else Color3.fromRGB(255, 215, 80)
-			sandHpBar.Adornee = digMarker
-			sandHpBar.Enabled = true
-			if isProtected then
-				hpText.Text = "Protected Basecamp"
-				hpBarFill.Size = UDim2.fromScale(1, 1)
-				hpBarFill.BackgroundColor3 = Color3.fromRGB(160, 150, 130)
-			else
-				hpText.Text = string.format("Sahara Sand (%d/scoop)", playerStats.effectiveScoopPower)
-				hpBarFill.Size = UDim2.fromScale(1, 1)
-				hpBarFill.BackgroundColor3 = Color3.fromRGB(255, 200, 74)
+			local kind = if isProtected then "protected" else "sand"
+			local curPower = playerStats.effectiveScoopPower
+			local shopOpen = shopModal.Visible
+			if kind ~= lastTargetKind or curPower ~= lastTargetPower or shopOpen ~= lastTargetShopOpen then
+				lastTargetKind = kind
+				lastTargetPower = curPower
+				lastTargetShopOpen = shopOpen
+				if digMarker.Parent ~= Workspace then
+					digMarker.Parent = Workspace
+				end
+				digMarker.Color = if isProtected then COLOR_PROTECTED_MARKER else COLOR_SAND_MARKER
+				sandHpBar.Adornee = digMarker
+				sandHpBar.Enabled = true
+				if isProtected then
+					hpText.Text = "Basecamp (Safe)"
+					hpStroke.Color = COLOR_PROTECTED_MARKER
+				else
+					hpText.Text = string.format("DIG [LMB/E] • %s/dig", formatNum(curPower))
+					hpStroke.Color = COLOR_SAND_BAR
+				end
+				scoopBtn.Visible = (not shopOpen) and (not isProtected)
 			end
-			scoopBtn.Visible = (not shopModal.Visible) and (not isProtected)
-		else
+		elseif lastTargetKind ~= "none" then
+			lastTargetKind = "none"
 			digMarker.Parent = nil
 			sandHpBar.Adornee = nil
 			sandHpBar.Enabled = false
@@ -2030,7 +2102,7 @@ function SaharaController.Init()
 		end
 	end
 
-	local function spawnFlyingGrains(hitPos: Vector3)
+	local function spawnFlyingGrains(hitPos: Vector3, targetChar: Model?, archetype: string?)
 		-- 1) Fine sand dust burst at impact point
 		local anchor = Instance.new("Part")
 		anchor.Size = Vector3.new(0.5, 0.5, 0.5)
@@ -2053,20 +2125,42 @@ function SaharaController.Init()
 		puff.EmissionDirection = Enum.NormalId.Top
 		puff.Enabled = false
 		puff.Parent = anchor
-		puff:Emit(10)
+		puff:Emit(if archetype == "pusher" then 16 else 10)
 		task.delay(0.55, function()
 			if anchor.Parent then
 				anchor:Destroy()
 			end
 		end)
 
-		-- 2) Micro-grains arcing from the sand surface into the player's tool/hand
-		local char = localPlayer.Character
+		local char = targetChar or localPlayer.Character
 		local targetPart = if char then (char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm") or char:FindFirstChild("HumanoidRootPart")) :: BasePart? else nil
 		if not targetPart then
 			return
 		end
-		local grainCount = 12
+
+		-- Vacuum suction beam VFX for vacuum tools & vehicles
+		if archetype == "vacuum" then
+			local a0 = Instance.new("Attachment")
+			a0.Parent = anchor
+			local a1 = Instance.new("Attachment")
+			a1.Parent = targetPart
+			local beam = Instance.new("Beam")
+			beam.Attachment0 = a0
+			beam.Attachment1 = a1
+			beam.Color = ColorSequence.new(Color3.fromRGB(115, 240, 255), Color3.fromRGB(245, 212, 118))
+			beam.Width0 = 1.6
+			beam.Width1 = 0.4
+			beam.Transparency = NumberSequence.new(0.35)
+			beam.FaceCamera = true
+			beam.Parent = anchor
+			task.delay(0.18, function()
+				if beam.Parent then beam:Destroy() end
+				if a1.Parent then a1:Destroy() end
+			end)
+		end
+
+		-- 2) Micro-grains arcing from the sand surface into the player's tool/hand
+		local grainCount = if targetChar and targetChar ~= localPlayer.Character then 5 else 9
 		for _ = 1, grainCount do
 			local g = Instance.new("Part")
 			local s = 0.16 + math.random() * 0.12
@@ -2099,9 +2193,16 @@ function SaharaController.Init()
 		end
 	end
 
-	local function findFrontSandTarget(): (Vector3?, Enum.Material?)
-		local char = localPlayer.Character
-		local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+	local terrainRaycastParams = RaycastParams.new()
+	terrainRaycastParams.FilterType = Enum.RaycastFilterType.Include
+	terrainRaycastParams.FilterDescendantsInstances = { Workspace.Terrain }
+	local RAY_CHEST_OFFSET = Vector3.new(0, 0.5, 0)
+	local RAY_DOWN_TILT = Vector3.new(0, -4.5, 0)
+	local RAY_PROBE_UP = Vector3.new(0, 5, 0)
+	local RAY_PROBE_DOWN = Vector3.new(0, -16, 0)
+	local FALLBACK_FORWARD = Vector3.new(0, 0, -1)
+
+	local function findFrontSandTarget(hrp: BasePart?): (Vector3?, Enum.Material?)
 		if not hrp then
 			return nil, nil
 		end
@@ -2109,26 +2210,22 @@ function SaharaController.Init()
 		local look = hrp.CFrame.LookVector
 		local forward = Vector3.new(look.X, 0, look.Z)
 		if forward.Magnitude < 0.01 then
-			forward = Vector3.new(0, 0, -1)
+			forward = FALLBACK_FORWARD
 		else
 			forward = forward.Unit
 		end
 
-		local params = RaycastParams.new()
-		params.FilterType = Enum.RaycastFilterType.Include
-		params.FilterDescendantsInstances = { Workspace.Terrain }
-
 		-- 1) Forward-and-slightly-down ray from character chest
-		local origin = hrp.Position + Vector3.new(0, 0.5, 0)
-		local dir = forward * SaharaConfig.PLAYER_REACH_STUDS + Vector3.new(0, -4.5, 0)
-		local result = Workspace:Raycast(origin, dir, params)
+		local origin = hrp.Position + RAY_CHEST_OFFSET
+		local dir = forward * SaharaConfig.PLAYER_REACH_STUDS + RAY_DOWN_TILT
+		local result = Workspace:Raycast(origin, dir, terrainRaycastParams)
 		if result and (result.Material == Enum.Material.Sand or result.Material == Enum.Material.Sandstone) then
 			return result.Position, result.Material
 		end
 
 		-- 2) Fallback: downward ray right in front of the player
-		local probeOrigin = hrp.Position + forward * 5 + Vector3.new(0, 5, 0)
-		local downResult = Workspace:Raycast(probeOrigin, Vector3.new(0, -16, 0), params)
+		local probeOrigin = hrp.Position + forward * 5 + RAY_PROBE_UP
+		local downResult = Workspace:Raycast(probeOrigin, RAY_PROBE_DOWN, terrainRaycastParams)
 		if downResult and (downResult.Material == Enum.Material.Sand or downResult.Material == Enum.Material.Sandstone) then
 			return downResult.Position, downResult.Material
 		end
@@ -2159,26 +2256,35 @@ function SaharaController.Init()
 	openStoreBtn.Activated:Connect(function()
 		if inSahara then
 			relicsModal.Visible = false
+			garageModal.Visible = false
+			shopOpenedFromWorld = false
 			refreshShopUI()
 			setShopTab("store")
-			shopModal.Visible = true
+			animateModalOpen(shopModal)
 		end
 	end)
 
 	openRelicsBtn.Activated:Connect(function()
 		if inSahara then
 			shopModal.Visible = false
-			refreshRelicsUI()
-			relicsModal.Visible = not relicsModal.Visible
+			garageModal.Visible = false
+			if relicsModal.Visible then
+				relicsModal.Visible = false
+			else
+				refreshRelicsUI(true)
+				animateModalOpen(relicsModal)
+			end
 		end
 	end)
 
 	prestigeReadyBtn.Activated:Connect(function()
 		if inSahara then
 			relicsModal.Visible = false
+			garageModal.Visible = false
+			shopOpenedFromWorld = false
 			refreshShopUI()
 			setShopTab("prestige")
-			shopModal.Visible = true
+			animateModalOpen(shopModal)
 		end
 	end)
 
@@ -2186,8 +2292,12 @@ function SaharaController.Init()
 		if inSahara then
 			shopModal.Visible = false
 			relicsModal.Visible = false
-			refreshGarageUI()
-			garageModal.Visible = not garageModal.Visible
+			if garageModal.Visible then
+				garageModal.Visible = false
+			else
+				refreshGarageUI(true)
+				animateModalOpen(garageModal)
+			end
 		end
 	end)
 
@@ -2205,8 +2315,8 @@ function SaharaController.Init()
 		if inSahara then
 			shopModal.Visible = false
 			relicsModal.Visible = false
-			refreshGarageUI()
-			garageModal.Visible = true
+			refreshGarageUI(true)
+			animateModalOpen(garageModal)
 		end
 	end)
 
@@ -2214,10 +2324,15 @@ function SaharaController.Init()
 		relicsModal.Visible = false
 	end)
 
-	escHintBtn.Activated:Connect(function()
+	lobbyBtn.Activated:Connect(function()
 		if inSahara then
 			returnBar.Visible = not returnBar.Visible
 		end
+	end)
+
+	unstuckBtn.Activated:Connect(function()
+		playSfx("rbxassetid://12221967", 0.3, 1.1)
+		remotes.Unstuck:FireServer()
 	end)
 
 	stayBtn.Activated:Connect(function()
@@ -2253,10 +2368,18 @@ function SaharaController.Init()
 	end)
 
 	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
-		if gameProcessed or not inSahara then
+		if gameProcessed then
 			return
 		end
-		if input.KeyCode == Enum.KeyCode.E then
+		if input.KeyCode == Enum.KeyCode.U then
+			remotes.Unstuck:FireServer()
+			return
+		end
+		if not inSahara then
+			return
+		end
+		local modalOpen = shopModal.Visible or relicsModal.Visible or garageModal.Visible or relicFoundPopup.Visible
+		if input.KeyCode == Enum.KeyCode.E or (input.UserInputType == Enum.UserInputType.MouseButton1 and not modalOpen) then
 			isHolding = true
 		elseif input.KeyCode == Enum.KeyCode.F then
 			remotes.DrinkWater:FireServer()
@@ -2289,8 +2412,8 @@ function SaharaController.Init()
 		lastFoundRelicId = payload.id or ""
 		rfpName.Text = string.format("%s (%s)", payload.name or "Relic", payload.rarity or "Common")
 		rfpName.TextColor3 = payload.color or Color3.fromRGB(255, 224, 110)
-		rfpDetails.Text = string.format("Reward: +%d Coins\nAccessory Buff: %s", payload.reward or 0, payload.bonusDesc or "")
-		relicFoundPopup.Visible = true
+		rfpDetails.Text = string.format("Reward: +%s Coins\nAccessory Buff: %s", formatNum(payload.reward or 0), payload.bonusDesc or "")
+		animateModalOpen(relicFoundPopup)
 		playSfx("rbxassetid://131323304", 0.5, 1.2)
 	end)
 
@@ -2310,9 +2433,12 @@ function SaharaController.Init()
 		if not inSahara then
 			return
 		end
+		relicsModal.Visible = false
+		garageModal.Visible = false
+		shopOpenedFromWorld = true
 		refreshShopUI()
 		setShopTab("upgrades")
-		shopModal.Visible = true
+		animateModalOpen(shopModal)
 	end)
 
 	local prevCoins = 0
@@ -2357,6 +2483,7 @@ function SaharaController.Init()
 		playerStats.robuxLuckLevel = payload.robuxLuckLevel or 0
 		playerStats.robuxGlassPriceLevel = payload.robuxGlassPriceLevel or 0
 		playerStats.toolName = payload.toolName or playerStats.toolName
+		playerStats.toolArchetype = payload.toolArchetype or playerStats.toolArchetype
 		playerStats.containerName = payload.containerName or playerStats.containerName
 		playerStats.totalGrains = payload.totalGrains or 0
 		playerStats.upgrades = payload.upgrades or playerStats.upgrades
@@ -2374,8 +2501,32 @@ function SaharaController.Init()
 		end
 	end)
 
-	local activeEventName = ""
-	local activeEventEndTime = 0
+	remotes.HudTickUpdated.OnClientEvent:Connect(function(payload: { [string]: any })
+		if not inSahara then
+			return
+		end
+		playerStats.heat = payload.heat or playerStats.heat
+		playerStats.inShade = payload.inShade == true
+		playerStats.waterSips = payload.waterSips or playerStats.waterSips
+		playerStats.activeSmelt = payload.activeSmelt
+		if typeof(payload.sectorName) == "string" then
+			currentSectorName = payload.sectorName
+		end
+		if typeof(payload.sectorPercent) == "number" then
+			currentSectorPct = payload.sectorPercent
+		end
+		refreshLightHud()
+	end)
+
+	remotes.ScoopVFX.OnClientEvent:Connect(function(userId: number, hitPos: Vector3, archetype: string?)
+		if not inSahara or userId == localPlayer.UserId then
+			return
+		end
+		local otherPlayer = Players:GetPlayerByUserId(userId)
+		local otherChar = if otherPlayer then otherPlayer.Character else nil
+		spawnFlyingGrains(hitPos, otherChar, archetype)
+	end)
+
 	remotes.GlobalEventUpdated.OnClientEvent:Connect(function(payload: { [string]: any }?)
 		if payload and typeof(payload.name) == "string" then
 			activeEventName = payload.name
@@ -2389,11 +2540,11 @@ function SaharaController.Init()
 
 	remotes.SaharaProgressUpdated.OnClientEvent:Connect(function(payload: { [string]: any })
 		local pct = payload.percent or 0
-		progressLabel.Text = string.format("SAHARA CLEANED: %.2f%%", pct)
+		progressLabel.Text = string.format("SAHARA: %.2f%%", pct)
 		barFill.Size = UDim2.fromScale(math.clamp(pct / 100, 0, 1), 1)
 	end)
 
-	remotes.SandSlideVFX.OnClientEvent:Connect(function(fromPos: Vector3, _toPos: Vector3)
+	remotes.SandSlideVFX.OnClientEvent:Connect(function(fromPos: Vector3)
 		if not inSahara then
 			return
 		end
@@ -2427,59 +2578,192 @@ function SaharaController.Init()
 		end)
 	end)
 
-	-- Frame loop: update Sand HP Bar hover + hold-to-dig + auto-close shop when walking away
+	-- Onboarding Guiding Beam for new players (guides Dig -> Deposit -> Collect -> Sell)
+	local guideAnchor = Instance.new("Part")
+	guideAnchor.Name = "OnboardingGuideTarget"
+	guideAnchor.Size = Vector3.new(0.5, 0.5, 0.5)
+	guideAnchor.Anchored = true
+	guideAnchor.CanCollide = false
+	guideAnchor.CanQuery = false
+	guideAnchor.Transparency = 1
+	guideAnchor.Parent = nil
+	local guideTargetAtt = Instance.new("Attachment")
+	guideTargetAtt.Parent = guideAnchor
+	local guideBeam = Instance.new("Beam")
+	guideBeam.Color = ColorSequence.new(Color3.fromRGB(255, 224, 96), Color3.fromRGB(115, 240, 255))
+	guideBeam.Width0 = 0.55
+	guideBeam.Width1 = 0.55
+	guideBeam.Transparency = NumberSequence.new(0.25)
+	guideBeam.FaceCamera = true
+	guideBeam.Parent = guideAnchor
+
+	-- Cached Basecamp pad refs for Onboarding Guiding Beam (avoids 5+ FindFirstChild calls every frame)
+	local cachedGuideStand: Instance? = nil
+	local cachedSellTray: BasePart? = nil
+	local cachedBeltFrame: BasePart? = nil
+	local cachedDepPad: BasePart? = nil
+	local cachedUpgPad: BasePart? = nil
+	local lastGuideTargetPos: Vector3? = nil
+
+	local function resolveGuideRefs()
+		if cachedGuideStand and cachedGuideStand.Parent then
+			return
+		end
+		local saharaMap = Workspace:FindFirstChild("SaharaMap")
+		local basecamp = if saharaMap then saharaMap:FindFirstChild("Basecamp") else nil
+		local stand = if basecamp then basecamp:FindFirstChild("ShopStand") else nil
+		cachedGuideStand = stand
+		if stand then
+			cachedSellTray = stand:FindFirstChild("SellTray") :: BasePart?
+			local belt = stand:FindFirstChild("ConveyorBelt")
+			cachedBeltFrame = if belt then belt:FindFirstChild("BeltFrame") :: BasePart? else nil
+			local furnace = stand:FindFirstChild("SaharaFurnace")
+			cachedDepPad = if furnace then furnace:FindFirstChild("DepositZonePad") :: BasePart? else nil
+			cachedUpgPad = stand:FindFirstChild("UpgradeCounterPad") :: BasePart?
+		else
+			cachedSellTray = nil
+			cachedBeltFrame = nil
+			cachedDepPad = nil
+			cachedUpgPad = nil
+		end
+	end
+
+	local function updateOnboardingBeam(hrp: BasePart?)
+		if not inSahara or playerStats.totalGrains >= 25 or not hrp then
+			if guideAnchor.Parent ~= nil then
+				guideAnchor.Parent = nil
+				lastGuideTargetPos = nil
+			end
+			return
+		end
+		local playerAtt = hrp:FindFirstChild("OnboardingGuideAtt") :: Attachment?
+		if not playerAtt then
+			local att = Instance.new("Attachment")
+			att.Name = "OnboardingGuideAtt"
+			att.Parent = hrp
+			playerAtt = att
+		end
+		resolveGuideRefs()
+		local targetWorldPos: Vector3? = nil
+
+		if #playerStats.carriedPanels > 0 and cachedSellTray then
+			targetWorldPos = cachedSellTray.Position
+		elseif #playerStats.conveyorPanels > 0 and cachedBeltFrame then
+			targetWorldPos = cachedBeltFrame.Position + Vector3.new(0, 1.5, 0)
+		elseif playerStats.carriedGrains >= playerStats.effectiveMaxCarry and cachedDepPad then
+			targetWorldPos = cachedDepPad.Position + Vector3.new(0, 1, 0)
+		elseif playerStats.coins >= 20 and (playerStats.upgrades.MaxCarry or 1) == 1 and cachedUpgPad then
+			targetWorldPos = cachedUpgPad.Position
+		elseif cachedDepPad then
+			targetWorldPos = cachedDepPad.Position + Vector3.new(10, 2, -62)
+		else
+			targetWorldPos = hrp.Position + Vector3.new(0, 0, -45)
+		end
+
+		if targetWorldPos then
+			if lastGuideTargetPos ~= targetWorldPos then
+				lastGuideTargetPos = targetWorldPos
+				guideAnchor.Position = targetWorldPos
+			end
+			if guideAnchor.Parent ~= Workspace then
+				guideAnchor.Parent = Workspace
+			end
+			if guideBeam.Attachment0 ~= playerAtt then
+				guideBeam.Attachment0 = playerAtt
+				guideBeam.Attachment1 = guideTargetAtt
+			end
+		elseif guideAnchor.Parent ~= nil then
+			guideAnchor.Parent = nil
+			lastGuideTargetPos = nil
+		end
+	end
+
+	local COLOR_CD_READY = Color3.fromRGB(56, 214, 130)
+	local COLOR_CD_WAIT_BTN = Color3.fromRGB(235, 118, 66)
+	local COLOR_CD_WAIT_HUD = Color3.fromRGB(235, 128, 56)
+	local wasCdReady = false
+	local lastCdToolName = ""
+	local lastEventRemSec = -1
+	local SHOP_CLOSE_DIST_SQ = 48 * 48
+
+	-- Frame loop: update Sand HP Bar hover + hold-to-dig + auto-close world-opened shop when walking away
 	RunService.RenderStepped:Connect(function()
 		if not inSahara then
+			if guideAnchor.Parent ~= nil then
+				guideAnchor.Parent = nil
+				lastGuideTargetPos = nil
+			end
 			return
 		end
 
-		local pCost = SaharaConfig.GetPrestigeCost(playerStats.prestige)
-		prestigeReadyBtn.Visible = playerStats.coins >= pCost
+		local char = localPlayer.Character
+		local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+
+		updateOnboardingBeam(hrp)
 
 		if activeEventName ~= "" then
 			local rem = math.max(0, math.ceil(activeEventEndTime - os.clock()))
 			if rem > 0 then
-				eventBanner.Text = string.format("EVENT: %s (%ds)", activeEventName, rem)
-				eventBanner.Visible = true
+				if rem ~= lastEventRemSec then
+					lastEventRemSec = rem
+					eventBanner.Text = string.format("EVENT: %s (%ds)", activeEventName, rem)
+					eventBanner.Visible = true
+				end
 			else
 				activeEventName = ""
+				lastEventRemSec = -1
 				eventBanner.Visible = false
 			end
 		end
 
-		if shopModal.Visible then
-			local char = localPlayer.Character
-			local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
-			if not hrp or (hrp.Position - SaharaConfig.SHOP_STAND_POS).Magnitude > 45 then
+		if shopModal.Visible and shopOpenedFromWorld then
+			if not hrp then
 				shopModal.Visible = false
+			else
+				local dx = hrp.Position.X - SaharaConfig.SHOP_STAND_POS.X
+				local dz = hrp.Position.Z - SaharaConfig.SHOP_STAND_POS.Z
+				if (dx * dx + dz * dz) > SHOP_CLOSE_DIST_SQ then
+					shopModal.Visible = false
+				end
 			end
 		end
 
-		local hitPos, hitMat = findFrontSandTarget()
+		local hitPos, hitMat = findFrontSandTarget(hrp)
 		setTargetTerrain(hitPos, hitMat)
 
 		local now = os.clock()
 		local cooldown = playerStats.effectiveCooldown
 		local elapsed = now - lastLocalScoop
 		local cdProgress = math.clamp(elapsed / math.max(0.01, cooldown), 0, 1)
-		scoopCooldownBar.Size = UDim2.new(cdProgress, 0, 0, 6)
-		scoopCooldownBar.BackgroundColor3 = if cdProgress >= 1
-			then Color3.fromRGB(56, 214, 130)
-			else Color3.fromRGB(235, 118, 66)
-
-		cdHudFill.Size = UDim2.fromScale(cdProgress, 1)
 		if cdProgress >= 1 then
-			cdHudFill.BackgroundColor3 = Color3.fromRGB(56, 214, 130)
-			cdHudLabel.Text = string.format("SCOOP READY [E] (%s)", playerStats.toolName)
+			if not wasCdReady or lastCdToolName ~= playerStats.toolName then
+				wasCdReady = true
+				lastCdToolName = playerStats.toolName
+				scoopCooldownBar.Size = UDim2.new(1, 0, 0, 6)
+				scoopCooldownBar.BackgroundColor3 = COLOR_CD_READY
+				cdHudFill.Size = UDim2.fromScale(1, 1)
+				cdHudFill.BackgroundColor3 = COLOR_CD_READY
+				cdHudLabel.Text = string.format("SCOOP READY [LMB / E] (%s)", playerStats.toolName)
+			end
 		else
-			cdHudFill.BackgroundColor3 = Color3.fromRGB(235, 128, 56)
+			wasCdReady = false
+			scoopCooldownBar.Size = UDim2.new(cdProgress, 0, 0, 6)
+			scoopCooldownBar.BackgroundColor3 = COLOR_CD_WAIT_BTN
+			cdHudFill.Size = UDim2.fromScale(cdProgress, 1)
+			cdHudFill.BackgroundColor3 = COLOR_CD_WAIT_HUD
 			cdHudLabel.Text = string.format("NEXT SCOOP: %.2fs", math.max(0, cooldown - elapsed))
 		end
 
-		if isHolding and hitPos and hitMat == Enum.Material.Sand and not shopModal.Visible then
+		local modalOpen = shopModal.Visible or relicsModal.Visible or garageModal.Visible or relicFoundPopup.Visible
+		local showCdHud = (not modalOpen) and ((cdProgress < 1) or (hitPos ~= nil and hitMat == Enum.Material.Sand))
+		if cdHudFrame.Visible ~= showCdHud then
+			cdHudFrame.Visible = showCdHud
+		end
+
+		if isHolding and hitPos and hitMat == Enum.Material.Sand and not modalOpen then
 			if playerStats.carriedGrains < playerStats.effectiveMaxCarry and now - lastLocalScoop >= cooldown then
 				lastLocalScoop = now
-				spawnFlyingGrains(hitPos)
+				spawnFlyingGrains(hitPos, char, playerStats.toolArchetype)
 				playSfx("rbxassetid://12222200", 0.22, 0.9 + math.random() * 0.25)
 				remotes.ScoopSand:FireServer(hitPos)
 			end

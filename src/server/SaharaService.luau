@@ -15,7 +15,6 @@ local VehicleConfig = require(Shared:WaitForChild("Config"):WaitForChild("Vehicl
 local Remotes = require(Shared:WaitForChild("Remotes"))
 
 type TileData = {
-	id: number,
 	gx: number,
 	gz: number,
 	hp: number,
@@ -26,6 +25,15 @@ type TileData = {
 	protected: boolean,
 	golden: boolean,
 	sparklePart: Part?,
+}
+
+type RelicTotals = {
+	carryPct: number,
+	sellPct: number,
+	smeltPct: number,
+	scoopPct: number,
+	walkSpeedPct: number,
+	heatResistPct: number,
 }
 
 export type GlassPanel = {
@@ -79,36 +87,43 @@ export type PlayerState = {
 	robuxLuckLevel: number,
 	robuxGlassPriceLevel: number,
 	upgrades: { [string]: number },
+	relicTotals: RelicTotals,
+	lastHudTickSig: string,
 }
 
 local SaharaService = {}
 
 local remotes: Remotes.RemoteMap
 local relicServiceRef: any = nil
-local tilesById: { [number]: TileData } = {}
 local gridTiles: { [number]: { [number]: TileData? } } = {}
 local dunesFolderRef: Folder? = nil
 local playerStates: { [Player]: PlayerState } = {}
 local totalWorldGrains = 0
 local clearedWorldGrains = 0
+local sectorTotals: { [number]: number } = {}
+local sectorCleared: { [number]: number } = {}
+local progressDirty = false
 local computedSpawnPos = SaharaConfig.BASECAMP_SPAWN_POS
 local computedShopPos = SaharaConfig.SHOP_STAND_POS
 local computedDepositPos = SaharaConfig.SHOP_STAND_POS + Vector3.new(-16.5, 0, -6.5)
 local computedGarageDepositPos = SaharaConfig.SHOP_STAND_POS + Vector3.new(-47, 0, -2)
 local DEPOSIT_ZONE_RADIUS = 8.5
+local DEPOSIT_ZONE_RADIUS_SQ = DEPOSIT_ZONE_RADIUS * DEPOSIT_ZONE_RADIUS
 local GARAGE_DEPOSIT_RADIUS = 12
+local GARAGE_DEPOSIT_RADIUS_SQ = GARAGE_DEPOSIT_RADIUS * GARAGE_DEPOSIT_RADIUS
 local gridOriginX = 0
 local gridOriginZ = 0
 local worldMinX = 0
 local worldMinZ = 0
-local nextTileId = 1
 local shadeZones: { { minX: number, maxX: number, minZ: number, maxZ: number } } = {}
 
 local VOXEL_SIZE = 4
 local Y_VOXELS = 9
 local MAX_SLOPE_DIFF = 1.6
 local physicsQueue: { { gx: number, gz: number } } = {}
-local physicsQueued: { [string]: boolean } = {}
+local physicsHead = 1
+local physicsTail = 0
+local physicsQueued: { [number]: boolean } = {}
 local lastSlideVfxTime = 0
 
 type GlobalEventDef = {
@@ -128,16 +143,43 @@ local GLOBAL_EVENTS: { GlobalEventDef } = {
 local activeGlobalEvent: GlobalEventDef? = nil
 local activeEventEndsAt = 0
 
+local function getSectorIndex(gx: number, gz: number): number
+	local sx = math.clamp(math.floor(gx / (SaharaConfig.GRID_X / SaharaConfig.SECTORS_X)), 0, SaharaConfig.SECTORS_X - 1)
+	local sz = math.clamp(math.floor(gz / (SaharaConfig.GRID_Z / SaharaConfig.SECTORS_Z)), 0, SaharaConfig.SECTORS_Z - 1)
+	return sz * SaharaConfig.SECTORS_X + sx + 1
+end
+
+local function getPlayerSectorInfo(player: Player, posOverride: Vector3?): (string, number)
+	local pos = posOverride
+	if not pos then
+		local char = player.Character
+		local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+		if not hrp then
+			return "Basecamp Plaza", 0
+		end
+		pos = hrp.Position
+	end
+	local gx = math.clamp(math.floor(((pos :: Vector3).X - worldMinX) / VOXEL_SIZE), 0, SaharaConfig.GRID_X - 1)
+	local gz = math.clamp(math.floor(((pos :: Vector3).Z - worldMinZ) / VOXEL_SIZE), 0, SaharaConfig.GRID_Z - 1)
+	local idx = getSectorIndex(gx, gz)
+	local name = SaharaConfig.SECTOR_NAMES[idx] or ("Sector " .. tostring(idx))
+	local tot = sectorTotals[idx] or 0
+	local clr = sectorCleared[idx] or 0
+	local pct = if tot > 0 then math.clamp((clr / tot) * 100, 0, 100) else 100
+	return name, pct
+end
+
 local function enqueuePhysicsCell(gx: number, gz: number)
 	if gx < 0 or gx >= SaharaConfig.GRID_X or gz < 0 or gz >= SaharaConfig.GRID_Z then
 		return
 	end
-	local key = tostring(gx) .. ":" .. tostring(gz)
+	local key = gx * 1024 + gz
 	if physicsQueued[key] then
 		return
 	end
 	physicsQueued[key] = true
-	table.insert(physicsQueue, { gx = gx, gz = gz })
+	physicsTail += 1
+	physicsQueue[physicsTail] = { gx = gx, gz = gz }
 end
 
 local function enqueuePhysicsAround(gx: number, gz: number)
@@ -193,14 +235,14 @@ local function getMaxRelicSlots(state: PlayerState): number
 	return 1 + math.clamp(state.coinRelicSlots, 0, 3) + math.clamp(state.robuxRelicSlots, 0, 2) + (if state.isVip then 1 else 0)
 end
 
-local function getRelicTotals(state: PlayerState)
+local function computeRelicTotals(equippedRelics: { string }): RelicTotals
 	local carryPct = 0
 	local sellPct = 0
 	local smeltPct = 0
 	local scoopPct = 0
 	local walkSpeedPct = 0
 	local heatResistPct = 0
-	for _, relicId in ipairs(state.equippedRelics) do
+	for _, relicId in ipairs(equippedRelics) do
 		local def = RelicConfig.GetById(relicId)
 		if def then
 			carryPct += def.bonuses.carryPct or 0
@@ -219,6 +261,10 @@ local function getRelicTotals(state: PlayerState)
 		walkSpeedPct = walkSpeedPct,
 		heatResistPct = heatResistPct,
 	}
+end
+
+local function getRelicTotals(state: PlayerState): RelicTotals
+	return state.relicTotals
 end
 
 local function getEffectiveMaxCarry(state: PlayerState): number
@@ -341,7 +387,7 @@ local function updateUmbrellaVisual(player: Player)
 	if existing then
 		existing:Destroy()
 	end
-	if not state.hasUmbrella then
+	if not state.hasUmbrella or state.inVehicle then
 		return
 	end
 	local torso = (char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")) :: BasePart?
@@ -461,6 +507,17 @@ local function updateVehicleVisual(player: Player)
 	end
 	-- Rear Sand Tank
 	weldPart(Vector3.new(w * 0.85, h * 1.15, l * 0.45), CFrame.new(0, -0.4 + h * 0.5, l * 0.25), Color3.fromRGB(228, 192, 118), Enum.Material.Sand)
+	-- Rear Dust Emitter
+	local dustAnchor = weldPart(Vector3.new(0.6, 0.4, 0.6), CFrame.new(0, -2.0, l * 0.52), Color3.fromRGB(234, 198, 124), Enum.Material.Sand)
+	dustAnchor.Transparency = 1
+	local tireDust = Instance.new("ParticleEmitter")
+	tireDust.Color = ColorSequence.new(Color3.fromRGB(234, 198, 124))
+	tireDust.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.5), NumberSequenceKeypoint.new(1, 0) })
+	tireDust.Lifetime = NumberRange.new(0.35, 0.7)
+	tireDust.Rate = 14
+	tireDust.Speed = NumberRange.new(2, 5)
+	tireDust.EmissionDirection = Enum.NormalId.Back
+	tireDust.Parent = dustAnchor
 	-- Front Suction Turbine(s)
 	if veh.id == "mega_twin_truck" then
 		-- Double sucking machines on front!
@@ -533,7 +590,7 @@ local function updateEquippedTool(player: Player)
 	end
 
 	local toolId = state.equippedToolId
-	if toolId == "bare_hands" then
+	if toolId == "bare_hands" or state.inVehicle then
 		return
 	end
 
@@ -601,14 +658,38 @@ local function updateCarryContainerVisual(player: Player)
 	if not state or not char then
 		return
 	end
-	local existing = char:FindFirstChild("CarryContainerModel")
-	if existing then
-		existing:Destroy()
-	end
 
 	local lvl = state.upgrades.MaxCarry or 1
-	if lvl <= 1 then
+	local existing = char:FindFirstChild("CarryContainerModel")
+	if lvl <= 1 or state.inVehicle then
+		if existing then
+			existing:Destroy()
+		end
 		return
+	end
+
+	local fillRatio = math.clamp(state.carriedGrains / math.max(1, getEffectiveMaxCarry(state)), 0, 1)
+
+	-- Fast path: avoid destroying/recreating container geometry on every single scoop
+	if existing and existing:GetAttribute("ContainerLvl") == lvl then
+		if lvl >= 4 and lvl <= 5 then
+			-- Sand Sacks don't change appearance with fillRatio
+			return
+		elseif lvl >= 6 then
+			-- Toggle pre-built cart sack visibility instead of rebuilding 22 instances
+			local visibleSacks = math.ceil(fillRatio * 5)
+			for sIdx = 1, 5 do
+				local sack = existing:FindFirstChild("CartSack_" .. tostring(sIdx)) :: BasePart?
+				if sack then
+					sack.Transparency = if sIdx <= visibleSacks then 0 else 1
+				end
+			end
+			return
+		end
+	end
+
+	if existing then
+		existing:Destroy()
 	end
 	local torso = (char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")) :: BasePart?
 	if not torso then
@@ -617,10 +698,14 @@ local function updateCarryContainerVisual(player: Player)
 
 	local model = Instance.new("Model")
 	model.Name = "CarryContainerModel"
+	model:SetAttribute("ContainerLvl", lvl)
 	model.Parent = char
 
-	local function weldPart(size: Vector3, offset: CFrame, color: Color3, mat: Enum.Material, shape: Enum.PartType?): Part
+	local function weldPart(size: Vector3, offset: CFrame, color: Color3, mat: Enum.Material, shape: Enum.PartType?, name: string?): Part
 		local p = Instance.new("Part")
+		if name then
+			p.Name = name
+		end
 		p.Size = size
 		p.Color = color
 		p.Material = mat
@@ -639,8 +724,6 @@ local function updateCarryContainerVisual(player: Player)
 		return p
 	end
 
-	local fillRatio = math.clamp(state.carriedGrains / math.max(1, getEffectiveMaxCarry(state)), 0, 1)
-
 	if lvl <= 3 then
 		-- Bucket on left hip
 		local bucketColor = if lvl == 2 then Color3.fromRGB(225, 86, 66) else Color3.fromRGB(172, 180, 190)
@@ -655,7 +738,7 @@ local function updateCarryContainerVisual(player: Player)
 			weldPart(Vector3.new(1.2, 1.6, 0.9), CFrame.new(0.55, 0, 1.0), Color3.fromRGB(174, 140, 92), Enum.Material.Fabric)
 		end
 	else
-		-- 5-Sack Roller Cart trailing behind player
+		-- 5-Sack Roller Cart trailing behind player (pre-build all 5 sacks and toggle transparency)
 		local cartColor = if lvl == 6 then Color3.fromRGB(72, 78, 88) elseif lvl == 7 then Color3.fromRGB(58, 138, 224) else Color3.fromRGB(235, 178, 52)
 		weldPart(Vector3.new(3.6, 0.25, 4.4), CFrame.new(0, -1.7, 3.6), cartColor, Enum.Material.Metal)
 		weldPart(Vector3.new(0.25, 0.25, 2.8), CFrame.new(0, -1.2, 1.6), Color3.fromRGB(92, 96, 104), Enum.Material.Metal)
@@ -663,11 +746,97 @@ local function updateCarryContainerVisual(player: Player)
 			weldPart(Vector3.new(0.4, 0.8, 0.8), CFrame.new(wOff), Color3.fromRGB(32, 32, 36), Enum.Material.Plastic, Enum.PartType.Cylinder)
 		end
 		local visibleSacks = math.ceil(fillRatio * 5)
-		for sIdx = 1, visibleSacks do
+		for sIdx = 1, 5 do
 			local zOff = 2.0 + (sIdx - 1) * 0.78
-			weldPart(Vector3.new(2.6, 0.75, 0.65), CFrame.new(0, -1.2, zOff), Color3.fromRGB(196, 162, 108), Enum.Material.Fabric)
+			local sack = weldPart(Vector3.new(2.6, 0.75, 0.65), CFrame.new(0, -1.2, zOff), Color3.fromRGB(196, 162, 108), Enum.Material.Fabric, nil, "CartSack_" .. tostring(sIdx))
+			sack.Transparency = if sIdx <= visibleSacks then 0 else 1
 		end
 	end
+end
+
+local function updateCarriedGlassVisual(player: Player)
+	local state = playerStates[player]
+	local char = player.Character
+	if not state or not char then
+		return
+	end
+	local existing = char:FindFirstChild("CarriedGlassStackModel")
+	if existing then
+		existing:Destroy()
+	end
+	local count = #state.carriedPanels
+	if count == 0 then
+		return
+	end
+	local torso = (char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")) :: BasePart?
+	if not torso then
+		return
+	end
+
+	local model = Instance.new("Model")
+	model.Name = "CarriedGlassStackModel"
+	model.Parent = char
+
+	local maxVisible = math.min(count, 8)
+	for i = 1, maxVisible do
+		local panel = state.carriedPanels[i]
+		local rarity = GlassConfig.GetRarityById(panel.rarityId or "Common")
+		local p = Instance.new("Part")
+		p.Name = "CarriedGlass_" .. tostring(i)
+		p.Size = Vector3.new(1.9, 0.22, 1.4)
+		p.Color = rarity.color
+		p.Material = Enum.Material.Glass
+		p.Transparency = 0.22
+		p.CanCollide = false
+		p.CanQuery = false
+		p.Massless = true
+		p.CFrame = torso.CFrame * CFrame.new(0, 1.4 + (i - 1) * 0.26, -1.25)
+		p.Parent = model
+		local w = Instance.new("WeldConstraint")
+		w.Part0 = torso
+		w.Part1 = p
+		w.Parent = p
+	end
+end
+
+local function pushHudTick(player: Player, posOverride: Vector3?)
+	local state = playerStates[player]
+	if not state or not state.inSahara then
+		return
+	end
+	local activeInfo: { tierId: string, remaining: number, duration: number }? = nil
+	local remRounded = -1
+	if state.activeSmelt then
+		local rem = math.max(0, state.activeSmelt.duration - state.activeSmelt.elapsed)
+		remRounded = math.floor(rem * 10)
+		activeInfo = {
+			tierId = state.activeSmelt.tierId,
+			remaining = rem,
+			duration = state.activeSmelt.duration,
+		}
+	end
+	local sectorName, sectorPct = getPlayerSectorInfo(player, posOverride)
+	local sig = string.format(
+		"%d:%d:%d:%s:%d:%d",
+		math.floor(state.heat * 10),
+		if state.inShade then 1 else 0,
+		state.waterSips,
+		sectorName,
+		math.floor(sectorPct * 10),
+		remRounded
+	)
+	if state.lastHudTickSig == sig then
+		return
+	end
+	state.lastHudTickSig = sig
+	remotes.HudTickUpdated:FireClient(player, {
+		heat = state.heat,
+		inShade = state.inShade,
+		waterSips = state.waterSips,
+		activeSmelt = activeInfo,
+		sectorName = sectorName,
+		sectorPercent = sectorPct,
+	})
 end
 
 local function pushPlayerStats(player: Player)
@@ -714,6 +883,7 @@ local function pushPlayerStats(player: Player)
 		robuxLuckLevel = state.robuxLuckLevel,
 		robuxGlassPriceLevel = state.robuxGlassPriceLevel,
 		toolName = UpgradeConfig.GetToolById(state.equippedToolId).name,
+		toolArchetype = if state.inVehicle then "vacuum" else UpgradeConfig.GetToolById(state.equippedToolId).archetype,
 		containerName = getUpgradeLabel(state, "MaxCarry"),
 		heat = state.heat,
 		waterSips = state.waterSips,
@@ -927,6 +1097,7 @@ local function buildShopStand(basecampFolder: Folder, standPos: Vector3)
 			local eventSellMult = if activeGlobalEvent then activeGlobalEvent.sellMult else 1
 			state.coins += math.max(1, math.round(totalValue * mult * sellBonus * robuxPriceMult * eventSellMult))
 			table.clear(state.carriedPanels)
+			updateCarriedGlassVisual(player)
 			pushPlayerStats(player)
 		end
 	end)
@@ -1026,6 +1197,7 @@ local function buildShopStand(basecampFolder: Folder, standPos: Vector3)
 				table.insert(state.carriedPanels, panel)
 			end
 			table.clear(state.conveyorPanels)
+			updateCarriedGlassVisual(player)
 			pushPlayerStats(player)
 		end
 	end)
@@ -1333,13 +1505,11 @@ local function createSandTile(gx: number, gz: number, wx: number, wz: number, he
 	local isGolden = (not isProtected) and (math.random() < 0.015)
 
 	local pos = Vector3.new(wx, height * 0.5, wz)
-	local id = nextTileId
-	nextTileId += 1
 
 	local sparklePart: Part? = nil
 	if isGolden then
 		local sp = makePart({
-			name = "GoldenVein_" .. tostring(id),
+			name = "GoldenVein_" .. tostring(gx) .. "_" .. tostring(gz),
 			size = Vector3.new(1, 1, 1),
 			position = Vector3.new(wx, height + 0.3, wz),
 			color = Color3.fromRGB(255, 212, 68),
@@ -1364,7 +1534,6 @@ local function createSandTile(gx: number, gz: number, wx: number, wz: number, he
 	end
 
 	local tileData: TileData = {
-		id = id,
 		gx = gx,
 		gz = gz,
 		hp = hp,
@@ -1376,12 +1545,88 @@ local function createSandTile(gx: number, gz: number, wx: number, wz: number, he
 		golden = isGolden,
 		sparklePart = sparklePart,
 	}
-	tilesById[id] = tileData
 	gridTiles[gx][gz] = tileData
 	return tileData
 end
 
-local function buildSaharaWorld()
+local function buildBuriedLandmarks(mapFolder: Folder)
+	local lmFolder = Instance.new("Folder")
+	lmFolder.Name = "BuriedLandmarks"
+	lmFolder.Parent = mapFolder
+
+	local center = SaharaConfig.CENTER_POS
+
+	-- 1) Sunken Stepped Pyramid (North-West sector)
+	local pyrPos = center + Vector3.new(-110, 0, -90)
+	for step = 0, 5 do
+		local w = 28 - step * 4.2
+		makePart({
+			name = "PyramidStep_" .. tostring(step),
+			size = Vector3.new(w, 2.2, w),
+			position = pyrPos + Vector3.new(0, 1.1 + step * 2.2, 0),
+			color = if step == 5 then Color3.fromRGB(255, 214, 74) else Color3.fromRGB(202, 166, 108),
+			material = if step == 5 then Enum.Material.Neon else Enum.Material.Sandstone,
+			parent = lmFolder,
+		})
+	end
+
+	-- 2) Crashed Desert UFO (North-East sector)
+	local ufoPos = center + Vector3.new(105, 3.5, -80)
+	local hull = makePart({
+		name = "UFOHull",
+		size = Vector3.new(22, 3.2, 22),
+		position = ufoPos,
+		color = Color3.fromRGB(142, 152, 164),
+		material = Enum.Material.Metal,
+		parent = lmFolder,
+	})
+	hull.Shape = Enum.PartType.Cylinder
+	hull.CFrame = CFrame.new(ufoPos) * CFrame.Angles(0, 0, math.rad(90))
+	local dome = makePart({
+		name = "UFODome",
+		size = Vector3.new(10, 6, 10),
+		position = ufoPos + Vector3.new(0, 2.8, 0),
+		color = Color3.fromRGB(92, 238, 255),
+		material = Enum.Material.Glass,
+		parent = lmFolder,
+	})
+	dome.Shape = Enum.PartType.Ball
+	dome.Transparency = 0.25
+	local ufoRing = makePart({
+		name = "UFORing",
+		size = Vector3.new(23.5, 0.7, 23.5),
+		position = ufoPos,
+		color = Color3.fromRGB(115, 255, 168),
+		material = Enum.Material.Neon,
+		canCollide = false,
+		parent = lmFolder,
+	})
+	ufoRing.Shape = Enum.PartType.Cylinder
+	ufoRing.CFrame = CFrame.new(ufoPos) * CFrame.Angles(0, 0, math.rad(90))
+
+	-- 3) Ancient Guardian Obelisk & Ruins (West-Central sector)
+	local ruinPos = center + Vector3.new(-125, 0, 20)
+	makePart({ name = "ObeliskBase", size = Vector3.new(12, 2.5, 12), position = ruinPos + Vector3.new(0, 1.25, 0), color = Color3.fromRGB(184, 148, 96), material = Enum.Material.Sandstone, parent = lmFolder })
+	makePart({ name = "ObeliskShaft", size = Vector3.new(5.5, 14, 5.5), position = ruinPos + Vector3.new(0, 9.5, 0), color = Color3.fromRGB(198, 162, 108), material = Enum.Material.Sandstone, parent = lmFolder })
+	makePart({ name = "ObeliskTip", size = Vector3.new(4, 2.5, 4), position = ruinPos + Vector3.new(0, 17.7, 0), color = Color3.fromRGB(255, 214, 84), material = Enum.Material.Neon, parent = lmFolder })
+
+	-- 4) Buried Oasis Pool & Palm (East-Central sector — provides a bonus shade spot once uncovered!)
+	local oasisPos = center + Vector3.new(115, 0, 35)
+	makePart({ name = "OasisRim", size = Vector3.new(24, 1.4, 24), position = oasisPos + Vector3.new(0, 0.7, 0), color = Color3.fromRGB(178, 148, 102), material = Enum.Material.Sandstone, parent = lmFolder })
+	local oWater = makePart({ name = "OasisWater", size = Vector3.new(20, 0.8, 20), position = oasisPos + Vector3.new(0, 1.0, 0), color = Color3.fromRGB(52, 206, 230), material = Enum.Material.Glass, canCollide = false, parent = lmFolder })
+	oWater.Transparency = 0.2
+	makePart({ name = "OasisPalmTrunk", size = Vector3.new(1.5, 15, 1.5), position = oasisPos + Vector3.new(-8, 7.5, -8), color = Color3.fromRGB(122, 84, 50), material = Enum.Material.Wood, parent = lmFolder })
+	makePart({ name = "OasisPalmCanopyA", size = Vector3.new(14, 0.9, 5), position = oasisPos + Vector3.new(-8, 15.2, -8), color = Color3.fromRGB(68, 178, 78), material = Enum.Material.Grass, parent = lmFolder })
+	makePart({ name = "OasisPalmCanopyB", size = Vector3.new(5, 0.9, 14), position = oasisPos + Vector3.new(-8, 15.2, -8), color = Color3.fromRGB(78, 192, 86), material = Enum.Material.Grass, parent = lmFolder })
+	table.insert(shadeZones, {
+		minX = oasisPos.X - 13,
+		maxX = oasisPos.X + 13,
+		minZ = oasisPos.Z - 13,
+		maxZ = oasisPos.Z + 13,
+	})
+end
+
+local function buildSaharaWorld(yieldChunks: boolean?)
 	Workspace.Terrain:Clear()
 	local existingMap = Workspace:FindFirstChild("SaharaMap")
 	if existingMap then
@@ -1429,14 +1674,16 @@ local function buildSaharaWorld()
 	dunesFolder.Parent = mapFolder
 	dunesFolderRef = dunesFolder
 
-	table.clear(tilesById)
 	table.clear(gridTiles)
 	table.clear(physicsQueue)
+	physicsHead = 1
+	physicsTail = 0
 	table.clear(physicsQueued)
 	table.clear(shadeZones)
+	table.clear(sectorTotals)
+	table.clear(sectorCleared)
 	totalWorldGrains = 0
 	clearedWorldGrains = 0
-	nextTileId = 1
 
 	worldMinX = center.X - spanX * 0.5
 	worldMinZ = center.Z - spanZ * 0.5
@@ -1477,14 +1724,13 @@ local function buildSaharaWorld()
 
 			local sdx = wx - pavCenterX
 			local sdz = wz - pavCenterZ
-			local shopDist = math.sqrt(sdx * sdx + sdz * sdz)
-			local isProtected = shopDist <= SaharaConfig.SHOP_PROTECT_RADIUS
-			local flatY: number? = if isProtected then shopBaseY else nil
-
-			local height = if flatY then flatY else computeRawDuneHeight(gx, gz)
+			local isProtected = (sdx * sdx + sdz * sdz) <= (SaharaConfig.SHOP_PROTECT_RADIUS * SaharaConfig.SHOP_PROTECT_RADIUS)
+			local height = if isProtected then shopBaseY else computeRawDuneHeight(gx, gz)
 			local tileData = createSandTile(gx, gz, wx, wz, height, isProtected)
 			if not isProtected then
 				totalWorldGrains += tileData.hp
+				local sIdx = getSectorIndex(gx, gz)
+				sectorTotals[sIdx] = (sectorTotals[sIdx] or 0) + tileData.hp
 			end
 		end
 	end
@@ -1492,10 +1738,14 @@ local function buildSaharaWorld()
 	for cx = 0, SaharaConfig.GRID_X - 1, 28 do
 		for cz = 0, SaharaConfig.GRID_Z - 1, 28 do
 			syncTerrainRegion(cx, cx + 27, cz, cz + 27)
+			if yieldChunks then
+				task.wait()
+			end
 		end
 	end
 
 	buildShopStand(basecampFolder, computedShopPos)
+	buildBuriedLandmarks(mapFolder)
 	if relicServiceRef then
 		relicServiceRef.SpawnRelicsForMap(mapFolder, gridTiles)
 	end
@@ -1508,9 +1758,10 @@ local function applyDamageToTile(tile: TileData, damage: number): number
 	local taken = math.min(tile.hp, damage)
 	tile.hp -= taken
 	clearedWorldGrains += taken
+	local sIdx = getSectorIndex(tile.gx, tile.gz)
+	sectorCleared[sIdx] = (sectorCleared[sIdx] or 0) + taken
 
 	if tile.hp <= 0 then
-		tilesById[tile.id] = nil
 		if gridTiles[tile.gx] then
 			gridTiles[tile.gx][tile.gz] = nil
 		end
@@ -1543,6 +1794,18 @@ function SaharaService.ApplySavedData(player: Player, data: { [string]: any })
 	state.coins = data.coins or state.coins
 	state.totalGrains = data.totalGrains or state.totalGrains
 	state.prestige = data.prestige or state.prestige
+	if typeof(data.carriedGrains) == "number" then
+		state.carriedGrains = math.max(0, math.floor(data.carriedGrains))
+	end
+	if typeof(data.carriedPanels) == "table" then
+		state.carriedPanels = data.carriedPanels
+	end
+	if typeof(data.conveyorPanels) == "table" then
+		state.conveyorPanels = data.conveyorPanels
+	end
+	if typeof(data.smeltQueue) == "table" then
+		state.smeltQueue = data.smeltQueue
+	end
 	if typeof(data.upgrades) == "table" then
 		for k, v in pairs(data.upgrades) do
 			if UpgradeConfig.STATS[k] and typeof(v) == "number" then
@@ -1581,11 +1844,13 @@ function SaharaService.ApplySavedData(player: Player, data: { [string]: any })
 	end
 	if typeof(data.equippedRelics) == "table" then
 		state.equippedRelics = data.equippedRelics
+		state.relicTotals = computeRelicTotals(state.equippedRelics)
 	end
 	state.coinRelicSlots = math.clamp(data.coinRelicSlots or 0, 0, 3)
 	updatePrestigeBadge(player)
 	updateEquippedTool(player)
 	updateCarryContainerVisual(player)
+	updateCarriedGlassVisual(player)
 	updateRelicCharmsVisual(player)
 	updateWalkSpeed(player)
 	pushPlayerStats(player)
@@ -1600,6 +1865,10 @@ function SaharaService.ExportPlayerData(player: Player): { [string]: any }?
 		coins = state.coins,
 		totalGrains = state.totalGrains,
 		prestige = state.prestige,
+		carriedGrains = state.carriedGrains,
+		carriedPanels = state.carriedPanels,
+		conveyorPanels = state.conveyorPanels,
+		smeltQueue = state.smeltQueue,
 		upgrades = state.upgrades,
 		equippedToolId = state.equippedToolId,
 		toolLevels = state.toolLevels,
@@ -1741,6 +2010,7 @@ function SaharaService.Init()
 			updatePrestigeBadge(player)
 			updateEquippedTool(player)
 			updateCarryContainerVisual(player)
+			updateCarriedGlassVisual(player)
 			updateUmbrellaVisual(player)
 			updateRelicCharmsVisual(player)
 			updateVehicleVisual(player)
@@ -1751,6 +2021,13 @@ function SaharaService.Init()
 			end
 		end)
 		if not playerStates[player] then
+			local autoEnter = false
+			local okJoin, joinData = pcall(function()
+				return player:GetJoinData()
+			end)
+			if okJoin and typeof(joinData) == "table" and typeof(joinData.TeleportData) == "table" and joinData.TeleportData.fromLobby == true then
+				autoEnter = true
+			end
 			playerStates[player] = {
 				coins = 0,
 				carriedGrains = 0,
@@ -1765,7 +2042,7 @@ function SaharaService.Init()
 				equippedRelics = {},
 				coinRelicSlots = 0,
 				robuxRelicSlots = 0,
-				inSahara = false,
+				inSahara = autoEnter,
 				lastScoop = 0,
 				robuxSmeltMult = 1,
 				heat = 0,
@@ -1792,6 +2069,8 @@ function SaharaService.Init()
 					ScoopRadius = 1,
 					WaterCanteen = 1,
 				},
+				relicTotals = computeRelicTotals({}),
+				lastHudTickSig = "",
 			}
 		end
 		task.defer(function()
@@ -1864,11 +2143,19 @@ function SaharaService.Init()
 			return
 		end
 
+		local toolDef = UpgradeConfig.GetToolById(state.equippedToolId)
+		local archetype = if state.inVehicle then "vacuum" else toolDef.archetype
 		local radius = getUpgradeValue(state, "ScoopRadius")
+		-- Pushers naturally sweep a wider swath even before ScoopRadius upgrades
+		if archetype == "pusher" then
+			radius = math.max(radius, 8)
+		end
+
 		local dx = hitPos.X - hrp.Position.X
 		local dz = hitPos.Z - hrp.Position.Z
-		local distXZ = math.sqrt(dx * dx + dz * dz)
-		if distXZ > (SaharaConfig.PLAYER_REACH_STUDS + radius + 5) then
+		local dy = math.abs(hitPos.Y - hrp.Position.Y)
+		local maxReach = SaharaConfig.PLAYER_REACH_STUDS + radius + 5
+		if (dx * dx + dz * dz) > (maxReach * maxReach) or dy > 18 then
 			return
 		end
 
@@ -1903,7 +2190,12 @@ function SaharaService.Init()
 
 		state.lastScoop = now
 		local power = getEffectiveScoopPower(state)
-		local totalTaken = applyDamageToTile(target, math.min(power, remainingSpace))
+		local goldenGrainsTaken = 0
+		local primaryTaken = applyDamageToTile(target, math.min(power, remainingSpace))
+		local totalTaken = primaryTaken
+		if target.golden and primaryTaken > 0 then
+			goldenGrainsTaken += primaryTaken
+		end
 		local minGx, maxGx = target.gx, target.gx
 		local minGz, maxGz = target.gz, target.gz
 
@@ -1911,17 +2203,33 @@ function SaharaService.Init()
 			local targetX = target.pos.X
 			local targetZ = target.pos.Z
 			local rSq = radius * radius
-			local neighbors: { TileData } = {}
-			for _, other in pairs(tilesById) do
-				if other.id ~= target.id and other.hp > 0 and not other.protected then
-					local ox = other.pos.X - targetX
-					local oz = other.pos.Z - targetZ
-					if (ox * ox + oz * oz) <= rSq then
-						table.insert(neighbors, other)
+			local rCells = math.ceil(radius / VOXEL_SIZE)
+			local neighbors: { { tile: TileData, dSq: number } } = {}
+			local startGx = math.max(0, target.gx - rCells)
+			local endGx = math.min(SaharaConfig.GRID_X - 1, target.gx + rCells)
+			local startGz = math.max(0, target.gz - rCells)
+			local endGz = math.min(SaharaConfig.GRID_Z - 1, target.gz + rCells)
+			for ngx = startGx, endGx do
+				local col = gridTiles[ngx]
+				if col then
+					for ngz = startGz, endGz do
+						local other = col[ngz]
+						if other and other ~= target and other.hp > 0 and not other.protected then
+							local ox = other.pos.X - targetX
+							local oz = other.pos.Z - targetZ
+							local dSq = ox * ox + oz * oz
+							if dSq <= rSq then
+								table.insert(neighbors, { tile = other, dSq = dSq })
+							end
+						end
 					end
 				end
 			end
-			for _, other in ipairs(neighbors) do
+			table.sort(neighbors, function(a, b)
+				return a.dSq < b.dSq
+			end)
+			for _, entry in ipairs(neighbors) do
+				local other = entry.tile
 				local left = remainingSpace - totalTaken
 				if left <= 0 then
 					break
@@ -1929,6 +2237,9 @@ function SaharaService.Init()
 				local taken = applyDamageToTile(other, math.min(power, left))
 				if taken > 0 then
 					totalTaken += taken
+					if other.golden then
+						goldenGrainsTaken += taken
+					end
 					if other.gx < minGx then minGx = other.gx end
 					if other.gx > maxGx then maxGx = other.gx end
 					if other.gz < minGz then minGz = other.gz end
@@ -1941,21 +2252,28 @@ function SaharaService.Init()
 			syncTerrainRegion(minGx - 1, maxGx + 1, minGz - 1, maxGz + 1)
 			state.carriedGrains += totalTaken
 			state.totalGrains += totalTaken
-			if target.golden then
+			-- Proportional golden sand bonus (prevents Bare Hands 1-grain per-scoop farming exploit)
+			if goldenGrainsTaken > 0 then
 				local eventLuck = if activeGlobalEvent then activeGlobalEvent.luckMult else 1
 				local luckMult = (1 + state.robuxLuckLevel * 0.25) * (if state.isVip then 1.5 else 1) * eventLuck
-				state.coins += math.max(1, math.round(3 * SaharaService.GetCoinMultiplier(player) * luckMult))
+				local bonusCoins = math.max(1, math.round(goldenGrainsTaken * 1.5 * SaharaService.GetCoinMultiplier(player) * luckMult))
+				state.coins += bonusCoins
 			end
 			updateCarryContainerVisual(player)
 			updateWalkSpeed(player)
 			pushPlayerStats(player)
-			pushSaharaProgress(nil)
+			progressDirty = true
+			remotes.ScoopVFX:FireAllClients(player.UserId, hitPos, archetype)
 
 			if totalWorldGrains > 0 and clearedWorldGrains >= totalWorldGrains then
-				buildSaharaWorld()
+				buildSaharaWorld(true)
 				pushSaharaProgress(nil)
 				for p, pState in pairs(playerStates) do
 					if pState.inSahara then
+						local pChar = p.Character
+						if pChar then
+							pChar:PivotTo(CFrame.new(computedSpawnPos))
+						end
 						local bonus = math.round(500 * SaharaService.GetCoinMultiplier(p))
 						pState.coins += bonus
 						remotes.SandstormVFX:FireClient(p)
@@ -2036,6 +2354,9 @@ function SaharaService.Init()
 			state.equippedVehicleId = vehicleId
 			state.inVehicle = true
 			updateVehicleVisual(player)
+			updateEquippedTool(player)
+			updateCarryContainerVisual(player)
+			updateUmbrellaVisual(player)
 			updateWalkSpeed(player)
 			pushPlayerStats(player)
 			return
@@ -2048,6 +2369,9 @@ function SaharaService.Init()
 		state.equippedVehicleId = vehicleId
 		state.inVehicle = true
 		updateVehicleVisual(player)
+		updateEquippedTool(player)
+		updateCarryContainerVisual(player)
+		updateUmbrellaVisual(player)
 		updateWalkSpeed(player)
 		pushPlayerStats(player)
 		remotes.NotifyToast:FireClient(player, string.format("Purchased & entered %s!", veh.name))
@@ -2071,6 +2395,9 @@ function SaharaService.Init()
 			return
 		end
 		updateVehicleVisual(player)
+		updateEquippedTool(player)
+		updateCarryContainerVisual(player)
+		updateUmbrellaVisual(player)
 		updateWalkSpeed(player)
 		pushPlayerStats(player)
 	end)
@@ -2111,10 +2438,16 @@ function SaharaService.Init()
 		end
 		state.equippedToolId = "bare_hands"
 		state.toolLevels = { bare_hands = 1 }
+		table.clear(state.ownedVehicles)
+		state.equippedVehicleId = nil
+		state.inVehicle = false
 		state.prestige += 1
 		updatePrestigeBadge(player)
+		updateVehicleVisual(player)
 		updateEquippedTool(player)
 		updateCarryContainerVisual(player)
+		updateCarriedGlassVisual(player)
+		updateUmbrellaVisual(player)
 		updateWalkSpeed(player)
 		pushPlayerStats(player)
 		remotes.SandstormVFX:FireClient(player)
@@ -2152,6 +2485,7 @@ function SaharaService.Init()
 			return
 		end
 		table.insert(state.equippedRelics, relicId)
+		state.relicTotals = computeRelicTotals(state.equippedRelics)
 		updateRelicCharmsVisual(player)
 		pushPlayerStats(player)
 	end)
@@ -2167,6 +2501,7 @@ function SaharaService.Init()
 		for i, eq in ipairs(state.equippedRelics) do
 			if eq == relicId then
 				table.remove(state.equippedRelics, i)
+				state.relicTotals = computeRelicTotals(state.equippedRelics)
 				updateRelicCharmsVisual(player)
 				pushPlayerStats(player)
 				return
@@ -2223,59 +2558,29 @@ function SaharaService.Init()
 					continue
 				end
 
-				local prevHeat = state.heat
-				local prevSips = state.waterSips
-				local prevShade = state.inShade
+				local hrpPos = hrp.Position
 
-				-- Garage Deposit Bay: pipes vehicle/carried sand straight into Furnace
+				-- Garage Deposit Bay or Furnace Auto-Deposit Zone
 				if state.carriedGrains > 0 then
-					local gdx = hrp.Position.X - computedGarageDepositPos.X
-					local gdz = hrp.Position.Z - computedGarageDepositPos.Z
-					if math.sqrt(gdx * gdx + gdz * gdz) <= GARAGE_DEPOSIT_RADIUS then
+					local gdx = hrpPos.X - computedGarageDepositPos.X
+					local gdz = hrpPos.Z - computedGarageDepositPos.Z
+					local ddx = hrpPos.X - computedDepositPos.X
+					local ddz = hrpPos.Z - computedDepositPos.Z
+					local inGarage = (gdx * gdx + gdz * gdz) <= GARAGE_DEPOSIT_RADIUS_SQ
+					local inDeposit = (not inGarage) and ((ddx * ddx + ddz * ddz) <= DEPOSIT_ZONE_RADIUS_SQ)
+					if inGarage or inDeposit then
 						local totalSand = state.carriedGrains
 						state.carriedGrains = 0
-						local batches = math.min(5, totalSand)
-						local perBatch = math.floor(totalSand / batches)
-						local rem = totalSand % batches
-						for b = 1, batches do
-							local amt = perBatch + (if b <= rem then 1 else 0)
-							if amt > 0 then
-								table.insert(state.smeltQueue, { sand = amt, tierId = GlassConfig.GetTierForSand(amt).id })
-							end
-						end
+						table.insert(state.smeltQueue, { sand = totalSand, tierId = GlassConfig.GetTierForSand(totalSand).id })
 						updateCarryContainerVisual(player)
 						updateWalkSpeed(player)
 						pushPlayerStats(player)
-						remotes.NotifyToast:FireClient(player, string.format("Garage piped %d sand straight into the Furnace!", totalSand))
-					end
-				end
-
-				-- Auto-deposit into Furnace when standing in Deposit Zone with Bucket/Sack/Roller
-				local carryLvl = state.upgrades.MaxCarry or 1
-				if state.carriedGrains > 0 and carryLvl >= 2 then
-					local ddx = hrp.Position.X - computedDepositPos.X
-					local ddz = hrp.Position.Z - computedDepositPos.Z
-					if math.sqrt(ddx * ddx + ddz * ddz) <= DEPOSIT_ZONE_RADIUS then
-						local totalSand = state.carriedGrains
-						state.carriedGrains = 0
-						if carryLvl >= 6 then
-							local batches = math.min(5, totalSand)
-							local perBatch = math.floor(totalSand / batches)
-							local rem = totalSand % batches
-							for b = 1, batches do
-								local amt = perBatch + (if b <= rem then 1 else 0)
-								if amt > 0 then
-									table.insert(state.smeltQueue, { sand = amt, tierId = GlassConfig.GetTierForSand(amt).id })
-								end
-							end
-							remotes.NotifyToast:FireClient(player, string.format("Auto-deposited %d sand from Roller (%d sacks)!", totalSand, batches))
-						else
-							table.insert(state.smeltQueue, { sand = totalSand, tierId = GlassConfig.GetTierForSand(totalSand).id })
-							remotes.NotifyToast:FireClient(player, string.format("Auto-deposited %d sand into the Furnace!", totalSand))
-						end
-						updateCarryContainerVisual(player)
-						updateWalkSpeed(player)
-						pushPlayerStats(player)
+						remotes.NotifyToast:FireClient(
+							player,
+							if inGarage
+								then string.format("Garage piped %d sand straight into the Furnace!", totalSand)
+								else string.format("Auto-deposited %d sand into the Furnace!", totalSand)
+						)
 					end
 				end
 
@@ -2284,9 +2589,8 @@ function SaharaService.Init()
 					state.inShade = true
 				else
 					local inZone = false
-					local pos = hrp.Position
 					for _, zone in ipairs(shadeZones) do
-						if pos.X >= zone.minX and pos.X <= zone.maxX and pos.Z >= zone.minZ and pos.Z <= zone.maxZ then
+						if hrpPos.X >= zone.minX and hrpPos.X <= zone.maxX and hrpPos.Z >= zone.minZ and hrpPos.Z <= zone.maxZ then
 							inZone = true
 							break
 						end
@@ -2304,18 +2608,84 @@ function SaharaService.Init()
 						local eventHeat = if activeGlobalEvent then activeGlobalEvent.heatMult else 1
 						state.heat = math.min(100, state.heat + SaharaConfig.HEAT_GAIN_PER_SEC * 0.25 * (1 - resist) * vehMult * eventHeat)
 						if state.heat >= 100 then
+							local droppedPos = hrp.Position
+							local droppedAmount = state.carriedGrains
 							state.heat = 0
 							state.carriedGrains = 0
+							updateCarryContainerVisual(player)
 							updateWalkSpeed(player)
-							humanoid.Health = 0
-							remotes.NotifyToast:FireClient(player, "HEATSTROKE! You collapsed in the sun and dropped your sand!")
+							char:PivotTo(CFrame.new(computedSpawnPos))
+							pushPlayerStats(player)
+							if droppedAmount > 0 then
+								local ownerId = player.UserId
+								local sack = Instance.new("Part")
+								sack.Name = "DroppedSandSack_" .. tostring(ownerId)
+								sack.Size = Vector3.new(2.2, 1.8, 2.2)
+								sack.Position = droppedPos + Vector3.new(0, 0.5, 0)
+								sack.Color = Color3.fromRGB(235, 198, 112)
+								sack.Material = Enum.Material.Fabric
+								sack.Anchored = true
+								sack.CanCollide = false
+								sack.Parent = Workspace
+								local sLight = Instance.new("PointLight")
+								sLight.Color = Color3.fromRGB(255, 214, 92)
+								sLight.Brightness = 2
+								sLight.Range = 14
+								sLight.Parent = sack
+								local sPrompt = Instance.new("ProximityPrompt")
+								sPrompt.KeyboardKeyCode = Enum.KeyCode.E
+								sPrompt.ActionText = string.format("Recover %d Sand", droppedAmount)
+								sPrompt.ObjectText = player.Name .. "'s Dropped Sand"
+								sPrompt.HoldDuration = 0
+								sPrompt.MaxActivationDistance = 12
+								sPrompt.RequiresLineOfSight = false
+								sPrompt.Parent = sack
+								local recovered = false
+								sPrompt.Triggered:Connect(function(claimer: Player)
+									if recovered or claimer.UserId ~= ownerId then
+										return
+									end
+									local cState = playerStates[claimer]
+									if not cState or not cState.inSahara then
+										return
+									end
+									recovered = true
+									local maxC = getEffectiveMaxCarry(cState)
+									local space = math.max(0, maxC - cState.carriedGrains)
+									local take = math.min(space, droppedAmount)
+									cState.carriedGrains += take
+									updateCarryContainerVisual(claimer)
+									updateWalkSpeed(claimer)
+									pushPlayerStats(claimer)
+									remotes.NotifyToast:FireClient(claimer, string.format("Recovered %d sand from your dropped sack!", take))
+									sack:Destroy()
+								end)
+								task.delay(120, function()
+									if sack.Parent then
+										sack:Destroy()
+									end
+								end)
+								remotes.NotifyToast:FireClient(player, string.format("HEATSTROKE! Rescued to Basecamp — run back to recover your %d sand!", droppedAmount))
+							else
+								remotes.NotifyToast:FireClient(player, "HEATSTROKE! You were rescued back to Basecamp Shade!")
+							end
 						end
 					end
 				end
 
-				if math.abs(state.heat - prevHeat) >= 0.4 or state.waterSips ~= prevSips or state.inShade ~= prevShade then
-					pushPlayerStats(player)
-				end
+				-- Push lightweight HUD tick only when heat, shade, water, smelt, or sector changed
+				pushHudTick(player, hrpPos)
+			end
+		end
+	end)
+
+	-- Throttled world progress broadcaster (max 4 Hz instead of every single scoop)
+	task.spawn(function()
+		while true do
+			task.wait(0.25)
+			if progressDirty then
+				progressDirty = false
+				pushSaharaProgress(nil)
 			end
 		end
 	end)
@@ -2367,8 +2737,6 @@ function SaharaService.Init()
 						end
 						state.activeSmelt = nil
 						pushPlayerStats(player)
-					else
-						pushPlayerStats(player)
 					end
 				end
 			end
@@ -2409,9 +2777,11 @@ function SaharaService.Init()
 			local dirty = false
 			local minGx, maxGx = SaharaConfig.GRID_X - 1, 0
 			local minGz, maxGz = SaharaConfig.GRID_Z - 1, 0
-			while #physicsQueue > 0 and processed < 24 do
-				local cell = table.remove(physicsQueue, 1) :: { gx: number, gz: number }
-				physicsQueued[tostring(cell.gx) .. ":" .. tostring(cell.gz)] = nil
+			while physicsHead <= physicsTail and processed < 24 do
+				local cell = physicsQueue[physicsHead]
+				physicsQueue[physicsHead] = nil :: any
+				physicsHead += 1
+				physicsQueued[cell.gx * 1024 + cell.gz] = nil
 				processed += 1
 
 				local lowTile = if gridTiles[cell.gx] then gridTiles[cell.gx][cell.gz] else nil
@@ -2449,7 +2819,6 @@ function SaharaService.Init()
 						-- Remove grains from taller neighbor without crediting player
 						bestNeighbor.hp -= transferGrains
 						if bestNeighbor.hp <= 0 then
-							tilesById[bestNeighbor.id] = nil
 							if gridTiles[bestNeighbor.gx] then
 								gridTiles[bestNeighbor.gx][bestNeighbor.gz] = nil
 							end
@@ -2497,10 +2866,15 @@ function SaharaService.Init()
 						local now = os.clock()
 						if now - lastSlideVfxTime >= 0.08 then
 							lastSlideVfxTime = now
-							remotes.SandSlideVFX:FireAllClients(fromTop, Vector3.new(wx, lowHeight, wz))
+							remotes.SandSlideVFX:FireAllClients(fromTop)
 						end
 					end
 				end
+			end
+			if physicsHead > physicsTail then
+				table.clear(physicsQueue)
+				physicsHead = 1
+				physicsTail = 0
 			end
 			if dirty then
 				syncTerrainRegion(minGx - 1, maxGx + 1, minGz - 1, maxGz + 1)

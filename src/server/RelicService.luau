@@ -8,39 +8,36 @@ local Remotes = require(Shared:WaitForChild("Remotes"))
 
 type BuriedRelic = {
 	def: RelicConfig.RelicDef,
-	gx: number,
-	gz: number,
 	y: number,
 	part: Part,
+	light: PointLight,
 	beam: Part,
 	prompt: ProximityPrompt,
 	revealed: boolean,
-	collected: boolean,
+	expired: boolean,
+	claimedBy: { [number]: boolean },
 }
 
 local RelicService = {}
 
 local remotes: Remotes.RemoteMap
 local saharaServiceRef: any = nil
-local relicsByCell: { [string]: { BuriedRelic } } = {}
+local relicsByCell: { [number]: { BuriedRelic } } = {}
 local relicFolderRef: Folder? = nil
 
-local function cellKey(gx: number, gz: number): string
-	return tostring(gx) .. ":" .. tostring(gz)
+local function cellKey(gx: number, gz: number): number
+	return gx * 1024 + gz
 end
 
 local function revealRelic(relic: BuriedRelic)
-	if relic.revealed or relic.collected then
+	if relic.revealed or relic.expired then
 		return
 	end
 	relic.revealed = true
 	relic.part.Transparency = 0
 	relic.beam.Transparency = 0.55
 	relic.prompt.Enabled = true
-	local light = relic.part:FindFirstChildOfClass("PointLight")
-	if light then
-		light.Enabled = true
-	end
+	relic.light.Enabled = true
 end
 
 function RelicService.SpawnRelicsForMap(mapFolder: Folder, gridTiles: { [number]: { [number]: any } })
@@ -55,21 +52,24 @@ function RelicService.SpawnRelicsForMap(mapFolder: Folder, gridTiles: { [number]
 	relicFolderRef = folder
 
 	local candidates: { any } = {}
-	for _, col in pairs(gridTiles) do
-		for _, tile in pairs(col) do
+	for _, col in gridTiles do
+		for _, tile in col do
 			if tile and not tile.protected and tile.height >= 4.5 then
 				table.insert(candidates, tile)
 			end
 		end
 	end
 
-	local targetCount = math.min(20, #candidates)
-	for i = 1, targetCount do
-		local idx = math.random(1, #candidates)
-		local tile = table.remove(candidates, idx)
-		if not tile then
+	local targetCount = math.min(32, #candidates)
+	for _ = 1, targetCount do
+		local n = #candidates
+		if n == 0 then
 			break
 		end
+		local idx = math.random(1, n)
+		local tile = candidates[idx]
+		candidates[idx] = candidates[n]
+		candidates[n] = nil
 
 		local def = RelicConfig.PickRandom()
 		local y = math.max(1.2, tile.height * (0.2 + math.random() * 0.45))
@@ -118,25 +118,30 @@ function RelicService.SpawnRelicsForMap(mapFolder: Folder, gridTiles: { [number]
 
 		local relic: BuriedRelic = {
 			def = def,
-			gx = tile.gx,
-			gz = tile.gz,
 			y = y,
 			part = part,
+			light = light,
 			beam = beam,
 			prompt = prompt,
 			revealed = false,
-			collected = false,
+			expired = false,
+			claimedBy = {},
 		}
 
+		local despawnScheduled = false
 		prompt.Triggered:Connect(function(player: Player)
-			if relic.collected or not relic.revealed then
+			if relic.expired or not relic.revealed then
+				return
+			end
+			if relic.claimedBy[player.UserId] then
+				remotes.NotifyToast:FireClient(player, "You already claimed this Relic!")
 				return
 			end
 			local state = if saharaServiceRef then saharaServiceRef.GetPlayerState(player) else nil
 			if not state or not state.inSahara then
 				return
 			end
-			relic.collected = true
+			relic.claimedBy[player.UserId] = true
 			local mult = if saharaServiceRef then saharaServiceRef.GetCoinMultiplier(player) else 1
 			local reward = math.max(1, math.round(def.coinReward * mult))
 			state.discoveredRelics[def.id] = true
@@ -150,7 +155,17 @@ function RelicService.SpawnRelicsForMap(mapFolder: Folder, gridTiles: { [number]
 				color = def.color,
 			})
 			remotes.NotifyToast:FireClient(player, string.format("RELIC UNCOVERED: %s (%s) +%d Coins!", def.name, def.rarity, reward))
-			part:Destroy()
+
+			-- Keep revealed relic claimable by co-op squadmates for 45 seconds before despawning
+			if not despawnScheduled then
+				despawnScheduled = true
+				task.delay(45, function()
+					relic.expired = true
+					if part.Parent then
+						part:Destroy()
+					end
+				end)
+			end
 		end)
 
 		local key = cellKey(tile.gx, tile.gz)
@@ -168,7 +183,7 @@ function RelicService.OnTileHeightChanged(gx: number, gz: number, newHeight: num
 		return
 	end
 	for _, relic in ipairs(list) do
-		if not relic.revealed and not relic.collected and newHeight <= relic.y + 0.5 then
+		if not relic.revealed and not relic.expired and newHeight <= relic.y + 0.5 then
 			revealRelic(relic)
 		end
 	end

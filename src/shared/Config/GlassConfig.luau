@@ -5,8 +5,6 @@ export type GlassTier = {
 	name: string,
 	minSand: number,
 	size: Vector3,
-	color: Color3,
-	meltTime: number,
 	valueMult: number,
 }
 
@@ -27,8 +25,6 @@ local GlassConfig = {
 			name = "Glass Shard",
 			minSand = 1,
 			size = Vector3.new(1.1, 0.18, 1.1),
-			color = Color3.fromRGB(168, 240, 255),
-			meltTime = 3.5,
 			valueMult = 1.0,
 		},
 		{
@@ -36,8 +32,6 @@ local GlassConfig = {
 			name = "Small Pane",
 			minSand = 5,
 			size = Vector3.new(1.8, 0.24, 1.5),
-			color = Color3.fromRGB(110, 224, 255),
-			meltTime = 7.0,
 			valueMult = 1.25,
 		},
 		{
@@ -45,8 +39,6 @@ local GlassConfig = {
 			name = "Medium Panel",
 			minSand = 20,
 			size = Vector3.new(2.5, 0.30, 2.0),
-			color = Color3.fromRGB(64, 200, 255),
-			meltTime = 10.1,
 			valueMult = 1.6,
 		},
 		{
@@ -54,8 +46,6 @@ local GlassConfig = {
 			name = "Large Slab",
 			minSand = 60,
 			size = Vector3.new(3.2, 0.38, 2.5),
-			color = Color3.fromRGB(70, 145, 255),
-			meltTime = 12.5,
 			valueMult = 2.1,
 		},
 		{
@@ -63,8 +53,6 @@ local GlassConfig = {
 			name = "Giant Crystal Sheet",
 			minSand = 150,
 			size = Vector3.new(3.9, 0.48, 3.0),
-			color = Color3.fromRGB(165, 255, 228),
-			meltTime = 14.5,
 			valueMult = 3.0,
 		},
 	} :: { GlassTier },
@@ -79,22 +67,30 @@ local GlassConfig = {
 	} :: { GlassRarity },
 }
 
+local TIERS_BY_ID: { [string]: GlassTier } = {}
+for _, tier in GlassConfig.TIERS do
+	TIERS_BY_ID[tier.id] = tier
+end
+
+local RARITIES_BY_ID: { [string]: GlassRarity } = {}
+for _, rarity in GlassConfig.RARITIES do
+	RARITIES_BY_ID[rarity.id] = rarity
+end
+
+-- Per-tier luck scaling aligned 1:1 with GlassConfig.RARITIES
+local RARITY_TIER_SCALE = { 0, 0.25, 0.55, 0.9, 1.4, 2.0 }
+
 function GlassConfig.GetBaseMeltTime(sandAmount: number): number
 	return 3.5 + 2.2 * math.log(math.max(1, sandAmount))
 end
 
 function GlassConfig.GetTierById(id: string): GlassTier
-	for _, tier in ipairs(GlassConfig.TIERS) do
-		if tier.id == id then
-			return tier
-		end
-	end
-	return GlassConfig.TIERS[1]
+	return TIERS_BY_ID[id] or GlassConfig.TIERS[1]
 end
 
 function GlassConfig.GetTierForSand(sandAmount: number): GlassTier
 	local chosen = GlassConfig.TIERS[1]
-	for _, tier in ipairs(GlassConfig.TIERS) do
+	for _, tier in GlassConfig.TIERS do
 		if sandAmount >= tier.minSand then
 			chosen = tier
 		end
@@ -103,37 +99,25 @@ function GlassConfig.GetTierForSand(sandAmount: number): GlassTier
 end
 
 function GlassConfig.GetRarityById(id: string): GlassRarity
-	for _, rarity in ipairs(GlassConfig.RARITIES) do
-		if rarity.id == id then
-			return rarity
-		end
-	end
-	return GlassConfig.RARITIES[1]
+	return RARITIES_BY_ID[id] or GlassConfig.RARITIES[1]
 end
 
 function GlassConfig.RollRarity(furnaceTier: number): GlassRarity
 	local t = math.max(1, furnaceTier) - 1
-	local mults: { [string]: number } = {
-		Common = 1,
-		Uncommon = 1 + t * 0.25,
-		Rare = 1 + t * 0.55,
-		Epic = 1 + t * 0.9,
-		Legendary = 1 + t * 1.4,
-		Mythic = 1 + t * 2.0,
-	}
+	local rarities = GlassConfig.RARITIES
 	local total = 0
-	for _, r in ipairs(GlassConfig.RARITIES) do
-		total += r.weight * (mults[r.id] or 1)
+	for i, r in rarities do
+		total += r.weight * (1 + t * (RARITY_TIER_SCALE[i] or 0))
 	end
 	local roll = math.random() * total
 	local acc = 0
-	for _, r in ipairs(GlassConfig.RARITIES) do
-		acc += r.weight * (mults[r.id] or 1)
+	for i, r in rarities do
+		acc += r.weight * (1 + t * (RARITY_TIER_SCALE[i] or 0))
 		if roll <= acc then
 			return r
 		end
 	end
-	return GlassConfig.RARITIES[1]
+	return rarities[1]
 end
 
 return GlassConfig

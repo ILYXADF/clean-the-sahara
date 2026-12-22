@@ -7,6 +7,14 @@ local SaharaConfig = {
 	GRID_X = 112,
 	GRID_Z = 112,
 	TILE_SIZE = 4, -- 448 x 448 studs at 4-stud native Terrain voxel resolution
+	SECTORS_X = 4,
+	SECTORS_Z = 4,
+	SECTOR_NAMES = {
+		"Sunbaked Flats", "Nomad Dunes", "Sunken Bazaar", "Golden Wastes",
+		"Scorpion Ridge", "Pharaoh's Basin", "Mirage Hollow", "Amber Slope",
+		"Caravan Crossing", "Crashed Expanse", "Sandstone Steppe", "Oasis Edge",
+		"Basecamp West", "Basecamp Approach", "Basecamp Plaza", "Basecamp East",
+	},
 
 	MIN_DUNE_HEIGHT = 4.5,
 	MAX_DUNE_HEIGHT = 32,

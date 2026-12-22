@@ -1,25 +1,28 @@
 # Clean the Sahara
 
-Grab a tiny broom, sweep away the Sahara Desert tile-by-tile, uncover absurd buried secrets, upgrade to ridiculous tools, and trigger a **Sandstorm Prestige** to climb the global leaderboard—solo or with friends.
+Grab your gear, dig away a smooth voxel Sahara Desert dune-by-dune, melt sand into rare colored glass panels, uncover buried relics & giant desert landmarks, drive vacuum vehicles, and trigger a **Sandstorm Prestige** to climb the global leaderboards—solo or with friends.
 
 ## Core Loop
-1. **Sweep:** Spawn at Basecamp with a **Tiny Broom** and sweep sand tiles on a chunked `40×40` Sahara grid for **Sand Coins**.
-2. **Upgrade:** Buy stronger, wider, and funnier tools as you earn coins.
-3. **Discover:** Uncover **Buried Relics** hidden beneath the sand for coin bursts and to fill your **Relic Index**.
-4. **Prestige:** Trigger a **Sandstorm Prestige** to reset cash & standard tools in exchange for a permanent **+50% Cash Multiplier per Prestige** and **Prestige-tier tools**.
-5. **Co-op & Compete:** Share one live **Server Progress Bar** with friends (`+15% Cash` per friend in server, up to `+60%`) and climb 3D global leaderboards.
+1. **Deploy:** Step onto the **Instant Solo Deploy** pad or squad up on any of the **8 Co-op Expedition Pads** in the Oasis Lobby.
+2. **Dig & Scoop (`Left-Click` or `[E]`):** Excavate a `112×112` smooth Terrain voxel Sahara Desert (with live angle-of-repose sand slides and 16 named Sectors) while managing sun heat and Basecamp / Oasis shade.
+3. **Smelt & Sell Glass:** Step onto the Basecamp **Auto-Deposit Zone** (or drive into the **Garage Deposit Bay**) to melt sand in the **Sahara Furnace** into rarity-rolled glass panels (Clear → Starlight Mythic), collect them off the 5-slot Conveyor, and sell them at the **Glass Market**.
+4. **Discover:** Uncover **Buried Relics** (per-player claimable for co-op squads) and giant **Buried Landmarks** (Sunken Pyramid, Crashed UFO, Guardian Obelisk, and a Buried Oasis) beneath the dunes.
+5. **Upgrade & Drive:** Progress through 10 Tools (Bare Hands → Wide Sand Pusher → Industrial Dune Vacuum), 9 Stat Upgrades, and 6 Sand Vacuum Vehicles.
+6. **Prestige:** Trigger a **Sandstorm Prestige** to reset cash, upgrades, tools, and vehicles in exchange for permanent **Cash (+50%/P)**, **Smelt Speed (+25%/P)**, and **Scoop Power (+20%/P)** multipliers while keeping all Relics, Relic Slots, and Robux Passes.
 
 ## Tool Progression
-| Tier | Tool | Unlock | Feel |
-| :--- | :--- | :--- | :--- |
-| 1 | **Tiny Broom** | Starter | Comically small, clears 1 tile |
-| 2 | **Push Broom** | $150 | Wide head, clears 2–3 tiles |
-| 3 | **Leaf Blower** | $600 | Cone blast forward |
-| 4 | **Shop Vac** | $2,000 | Pulls sand inward in a circle |
-| 5 | **Sand Plow** | $7,500 | Push-plow mounted in front |
-| P1 | **Turbo Vacuum** | Prestige 1 + $500 | Fast 360° suction ring |
-| P2 | **Sand Flamethrower** | Prestige 2 + $2,500 | Melts sand into glass for bonus cash |
-| P3 | **Orbital Mini-Laser** | Prestige 3 + $10,000 | Sky beam clears huge patches |
+| Tier | Tool | Archetype | Unlock | Feel |
+| :--- | :--- | :--- | :--- | :--- |
+| 1 | **Bare Hands** | Hand | Starter | Fast starter scoops |
+| 2 | **Teaspoon** | Hand | 18c | Quick tiny scoops |
+| 3 | **Tablespoon** | Hand | 55c | Bigger hand scoops |
+| 4 | **Sandbox Shovel** | Shovel | 140c | Punchy crater digs |
+| 5 | **Metal Scoop** | Shovel | 320c | Deeper sand bites |
+| 6 | **Garden Trowel** | Shovel | 720c | Heavy dune carving |
+| 7 | **Desert Shovel** | Shovel | 1,600c | High-yield excavation |
+| 8 | **Wide Sand Pusher** | Pusher | 3,600c | Built-in wide swath sweep |
+| 9 | **Handheld Mini-Vac** | Vacuum | 8,200c | Rapid `0.28s` suction stream + beam VFX |
+| 10 | **Industrial Dune Vacuum** | Vacuum | 19,500c | Ultra-fast `0.24s` heavy suction stream |
 
 ## Local Setup (Rokit + Rojo)
 1. **Install Rokit** (Windows PowerShell):
@@ -34,5 +37,3 @@ Grab a tiny broom, sweep away the Sahara Desert tile-by-tile, uncover absurd bur
    ```
 3. **Connect Roblox Studio:** **Plugins → Rojo → Connect** (`localhost:34872`).
 4. **VS Code:** With the **Rojo - Roblox Studio Sync** (`evaera.vscode-rojo`) extension installed, open this folder in VS Code to manage Rojo from the status bar (avoid running two `rojo serve` instances on port `34872` at the same time).
-
-

@@ -31,6 +31,8 @@ local REMOTE_NAMES = {
 	"OpenGarage",
 	"BuyRobuxBoost",
 	"GlobalEventUpdated",
+	"HudTickUpdated",
+	"ScoopVFX",
 }
 
 local Remotes = {}
@@ -63,10 +65,20 @@ export type RemoteMap = {
 	OpenGarage: RemoteEvent,
 	BuyRobuxBoost: RemoteEvent,
 	GlobalEventUpdated: RemoteEvent,
+	HudTickUpdated: RemoteEvent,
+	ScoopVFX: RemoteEvent,
 }
 
+local cachedMap: RemoteMap? = nil
+
 function Remotes.Get(): RemoteMap
-	local folder = ReplicatedStorage:FindFirstChild("Remotes")
+	if cachedMap then
+		return cachedMap
+	end
+
+	local folder: Instance? = ReplicatedStorage:FindFirstChild("Remotes")
+	local map: { [string]: RemoteEvent } = {}
+
 	if RunService:IsServer() then
 		if not folder then
 			local newFolder = Instance.new("Folder")
@@ -74,50 +86,28 @@ function Remotes.Get(): RemoteMap
 			newFolder.Parent = ReplicatedStorage
 			folder = newFolder
 		end
+		local resolved = folder :: Folder
 		for _, name in ipairs(REMOTE_NAMES) do
-			if not (folder :: Folder):FindFirstChild(name) then
+			local existing = resolved:FindFirstChild(name)
+			if existing and existing:IsA("RemoteEvent") then
+				map[name] = existing
+			else
 				local event = Instance.new("RemoteEvent")
 				event.Name = name
-				event.Parent = folder
+				event.Parent = resolved
+				map[name] = event
 			end
 		end
 	else
-		folder = ReplicatedStorage:WaitForChild("Remotes")
+		local resolved = ReplicatedStorage:WaitForChild("Remotes") :: Folder
 		for _, name in ipairs(REMOTE_NAMES) do
-			(folder :: Folder):WaitForChild(name)
+			map[name] = resolved:WaitForChild(name) :: RemoteEvent
 		end
 	end
 
-	local resolved = folder :: Folder
-	return {
-		StartExpedition = resolved:WaitForChild("StartExpedition") :: RemoteEvent,
-		PadStateChanged = resolved:WaitForChild("PadStateChanged") :: RemoteEvent,
-		LaunchTransition = resolved:WaitForChild("LaunchTransition") :: RemoteEvent,
-		ScoopSand = resolved:WaitForChild("ScoopSand") :: RemoteEvent,
-		BuyUpgrade = resolved:WaitForChild("BuyUpgrade") :: RemoteEvent,
-		ReturnToLobby = resolved:WaitForChild("ReturnToLobby") :: RemoteEvent,
-		PlayerStatsUpdated = resolved:WaitForChild("PlayerStatsUpdated") :: RemoteEvent,
-		SaharaProgressUpdated = resolved:WaitForChild("SaharaProgressUpdated") :: RemoteEvent,
-		OpenShop = resolved:WaitForChild("OpenShop") :: RemoteEvent,
-		SandSlideVFX = resolved:WaitForChild("SandSlideVFX") :: RemoteEvent,
-		BuyGamePass = resolved:WaitForChild("BuyGamePass") :: RemoteEvent,
-		BuyCoinPack = resolved:WaitForChild("BuyCoinPack") :: RemoteEvent,
-		NotifyToast = resolved:WaitForChild("NotifyToast") :: RemoteEvent,
-		TriggerPrestige = resolved:WaitForChild("TriggerPrestige") :: RemoteEvent,
-		SandstormVFX = resolved:WaitForChild("SandstormVFX") :: RemoteEvent,
-		RelicFound = resolved:WaitForChild("RelicFound") :: RemoteEvent,
-		DrinkWater = resolved:WaitForChild("DrinkWater") :: RemoteEvent,
-		EquipRelic = resolved:WaitForChild("EquipRelic") :: RemoteEvent,
-		UnequipRelic = resolved:WaitForChild("UnequipRelic") :: RemoteEvent,
-		UnlockRelicSlot = resolved:WaitForChild("UnlockRelicSlot") :: RemoteEvent,
-		BuyOrUpgradeTool = resolved:WaitForChild("BuyOrUpgradeTool") :: RemoteEvent,
-		EquipTool = resolved:WaitForChild("EquipTool") :: RemoteEvent,
-		BuyVehicle = resolved:WaitForChild("BuyVehicle") :: RemoteEvent,
-		ToggleVehicle = resolved:WaitForChild("ToggleVehicle") :: RemoteEvent,
-		OpenGarage = resolved:WaitForChild("OpenGarage") :: RemoteEvent,
-		BuyRobuxBoost = resolved:WaitForChild("BuyRobuxBoost") :: RemoteEvent,
-		GlobalEventUpdated = resolved:WaitForChild("GlobalEventUpdated") :: RemoteEvent,
-	}
+	local typedMap = (map :: any) :: RemoteMap
+	cachedMap = typedMap
+	return typedMap
 end
 
 return Remotes

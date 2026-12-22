@@ -147,23 +147,21 @@ local RelicConfig = {
 	} :: { RelicDef },
 }
 
+local RELICS_BY_ID: { [string]: RelicDef } = {}
+local TOTAL_WEIGHT = 0
+for _, r in RelicConfig.RELICS do
+	RELICS_BY_ID[r.id] = r
+	TOTAL_WEIGHT += r.weight
+end
+
 function RelicConfig.GetById(id: string): RelicDef?
-	for _, r in ipairs(RelicConfig.RELICS) do
-		if r.id == id then
-			return r
-		end
-	end
-	return nil
+	return RELICS_BY_ID[id]
 end
 
 function RelicConfig.PickRandom(): RelicDef
-	local total = 0
-	for _, r in ipairs(RelicConfig.RELICS) do
-		total += r.weight
-	end
-	local roll = math.random() * total
+	local roll = math.random() * TOTAL_WEIGHT
 	local acc = 0
-	for _, r in ipairs(RelicConfig.RELICS) do
+	for _, r in RelicConfig.RELICS do
 		acc += r.weight
 		if roll <= acc then
 			return r

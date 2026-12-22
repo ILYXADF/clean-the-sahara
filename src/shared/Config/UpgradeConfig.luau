@@ -7,7 +7,6 @@ export type UpgradeLevel = {
 }
 
 export type UpgradeDefinition = {
-	key: string,
 	title: string,
 	unit: string,
 	levels: { UpgradeLevel },
@@ -16,6 +15,7 @@ export type UpgradeDefinition = {
 export type ToolDefinition = {
 	id: string,
 	name: string,
+	archetype: string, -- "hand" | "shovel" | "pusher" | "vacuum"
 	unlockCost: number,
 	baseGrains: number,
 	baseCooldown: number,
@@ -27,36 +27,34 @@ local UpgradeConfig = {
 	ORDER = { "MaxCarry", "WalkSpeed", "ScoopCooldown", "GlassValue", "GlassSellBonus", "FurnaceSpeed", "FurnaceTier", "ScoopRadius", "WaterCanteen" },
 
 	TOOLS = {
-		{ id = "bare_hands", name = "Bare Hands", unlockCost = 0, baseGrains = 1, baseCooldown = 0.55, upgradeBaseCost = 8 },
-		{ id = "teaspoon", name = "Teaspoon", unlockCost = 10, baseGrains = 2, baseCooldown = 0.65, upgradeBaseCost = 14 },
-		{ id = "tablespoon", name = "Tablespoon", unlockCost = 30, baseGrains = 5, baseCooldown = 0.80, upgradeBaseCost = 25 },
-		{ id = "sandbox_shovel", name = "Sandbox Shovel", unlockCost = 85, baseGrains = 12, baseCooldown = 1.00, upgradeBaseCost = 55 },
-		{ id = "metal_scoop", name = "Metal Scoop", unlockCost = 220, baseGrains = 28, baseCooldown = 1.20, upgradeBaseCost = 130 },
-		{ id = "garden_trowel", name = "Garden Trowel", unlockCost = 550, baseGrains = 60, baseCooldown = 1.40, upgradeBaseCost = 300 },
-		{ id = "desert_shovel", name = "Desert Shovel", unlockCost = 1350, baseGrains = 135, baseCooldown = 1.65, upgradeBaseCost = 700 },
-		{ id = "sand_pusher", name = "Wide Sand Pusher", unlockCost = 3200, baseGrains = 300, baseCooldown = 1.95, upgradeBaseCost = 1600 },
-		{ id = "mini_vac", name = "Handheld Mini-Vac", unlockCost = 7500, baseGrains = 680, baseCooldown = 2.30, upgradeBaseCost = 3600 },
-		{ id = "dune_vacuum", name = "Industrial Dune Vacuum", unlockCost = 18000, baseGrains = 1600, baseCooldown = 2.70, upgradeBaseCost = 8500 },
+		{ id = "bare_hands", name = "Bare Hands", archetype = "hand", unlockCost = 0, baseGrains = 2, baseCooldown = 0.45, upgradeBaseCost = 10 },
+		{ id = "teaspoon", name = "Teaspoon", archetype = "hand", unlockCost = 18, baseGrains = 4, baseCooldown = 0.48, upgradeBaseCost = 18 },
+		{ id = "tablespoon", name = "Tablespoon", archetype = "hand", unlockCost = 55, baseGrains = 8, baseCooldown = 0.52, upgradeBaseCost = 35 },
+		{ id = "sandbox_shovel", name = "Sandbox Shovel", archetype = "shovel", unlockCost = 140, baseGrains = 18, baseCooldown = 0.62, upgradeBaseCost = 75 },
+		{ id = "metal_scoop", name = "Metal Scoop", archetype = "shovel", unlockCost = 320, baseGrains = 38, baseCooldown = 0.68, upgradeBaseCost = 160 },
+		{ id = "garden_trowel", name = "Garden Trowel", archetype = "shovel", unlockCost = 720, baseGrains = 75, baseCooldown = 0.72, upgradeBaseCost = 350 },
+		{ id = "desert_shovel", name = "Desert Shovel", archetype = "shovel", unlockCost = 1600, baseGrains = 165, baseCooldown = 0.78, upgradeBaseCost = 800 },
+		{ id = "sand_pusher", name = "Wide Sand Pusher", archetype = "pusher", unlockCost = 3600, baseGrains = 340, baseCooldown = 0.72, upgradeBaseCost = 1750 },
+		{ id = "mini_vac", name = "Handheld Mini-Vac", archetype = "vacuum", unlockCost = 8200, baseGrains = 220, baseCooldown = 0.28, upgradeBaseCost = 3800 },
+		{ id = "dune_vacuum", name = "Industrial Dune Vacuum", archetype = "vacuum", unlockCost = 19500, baseGrains = 520, baseCooldown = 0.24, upgradeBaseCost = 9000 },
 	} :: { ToolDefinition },
 
 	STATS = {
 		MaxCarry = {
-			key = "MaxCarry",
 			title = "Carry Capacity",
 			unit = "grains",
 			levels = {
-				{ value = 1, cost = 0, label = "Bare Hands" },
-				{ value = 8, cost = 8, label = "Small Bucket" },
-				{ value = 25, cost = 35, label = "Steel Bucket" },
-				{ value = 65, cost = 120, label = "Sand Sack" },
-				{ value = 160, cost = 360, label = "Double Sand Sack" },
-				{ value = 400, cost = 1050, label = "Roller Cart (5 Sacks)" },
-				{ value = 1000, cost = 2900, label = "Turbo Roller (5 XL Sacks)" },
-				{ value = 2500, cost = 7800, label = "Mega Roller (5 Jumbo Sacks)" },
+				{ value = 12, cost = 0, label = "Bare Hands" },
+				{ value = 35, cost = 20, label = "Small Bucket" },
+				{ value = 85, cost = 75, label = "Steel Bucket" },
+				{ value = 200, cost = 220, label = "Sand Sack" },
+				{ value = 480, cost = 620, label = "Double Sand Sack" },
+				{ value = 1150, cost = 1700, label = "Roller Cart (5 Sacks)" },
+				{ value = 2700, cost = 4400, label = "Turbo Roller (5 XL Sacks)" },
+				{ value = 6500, cost = 11500, label = "Mega Roller (5 Jumbo Sacks)" },
 			},
 		},
 		WalkSpeed = {
-			key = "WalkSpeed",
 			title = "Move Speed",
 			unit = "studs/s",
 			levels = {
@@ -70,7 +68,6 @@ local UpgradeConfig = {
 			},
 		},
 		ScoopCooldown = {
-			key = "ScoopCooldown",
 			title = "Dig Cooldown",
 			unit = "x time",
 			levels = {
@@ -84,7 +81,6 @@ local UpgradeConfig = {
 			},
 		},
 		GlassValue = {
-			key = "GlassValue",
 			title = "Glass Base Value",
 			unit = "coins/sand",
 			levels = {
@@ -97,7 +93,6 @@ local UpgradeConfig = {
 			},
 		},
 		GlassSellBonus = {
-			key = "GlassSellBonus",
 			title = "Glass Sell Bonus",
 			unit = "x sell coins",
 			levels = {
@@ -111,7 +106,6 @@ local UpgradeConfig = {
 			},
 		},
 		FurnaceSpeed = {
-			key = "FurnaceSpeed",
 			title = "Furnace Speed",
 			unit = "x speed",
 			levels = {
@@ -123,7 +117,6 @@ local UpgradeConfig = {
 			},
 		},
 		FurnaceTier = {
-			key = "FurnaceTier",
 			title = "Furnace Quality",
 			unit = "tier (luck)",
 			levels = {
@@ -135,7 +128,6 @@ local UpgradeConfig = {
 			},
 		},
 		ScoopRadius = {
-			key = "ScoopRadius",
 			title = "Sweep Radius",
 			unit = "studs",
 			levels = {
@@ -146,8 +138,7 @@ local UpgradeConfig = {
 			},
 		},
 		WaterCanteen = {
-			key = "WaterCanteen",
-			title = "Water Canteen",
+			title = "Water Canteen (+10% Heat Resist/Lv)",
 			unit = "sips",
 			levels = {
 				{ value = 0, cost = 0 },
@@ -160,13 +151,13 @@ local UpgradeConfig = {
 	} :: { [string]: UpgradeDefinition },
 }
 
+local TOOLS_BY_ID: { [string]: ToolDefinition } = {}
+for _, tool in UpgradeConfig.TOOLS do
+	TOOLS_BY_ID[tool.id] = tool
+end
+
 function UpgradeConfig.GetToolById(toolId: string): ToolDefinition
-	for _, tool in ipairs(UpgradeConfig.TOOLS) do
-		if tool.id == toolId then
-			return tool
-		end
-	end
-	return UpgradeConfig.TOOLS[1]
+	return TOOLS_BY_ID[toolId] or UpgradeConfig.TOOLS[1]
 end
 
 function UpgradeConfig.GetToolGrains(toolId: string, level: number): number

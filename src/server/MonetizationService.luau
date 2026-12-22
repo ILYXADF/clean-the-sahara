@@ -13,8 +13,13 @@ local MonetizationService = {}
 
 local remotes: Remotes.RemoteMap
 local saharaServiceRef: any = nil
+local dataServiceRef: any = nil
 local ownedPassesByPlayer: { [Player]: { [string]: boolean } } = {}
 local processedReceiptsByPlayer: { [Player]: { [string]: boolean } } = {}
+
+function MonetizationService.SetDataService(dataService: any)
+	dataServiceRef = dataService
+end
 
 local function recomputeSmeltMult(player: Player)
 	local owned = ownedPassesByPlayer[player]
@@ -28,19 +33,22 @@ local function recomputeSmeltMult(player: Player)
 	end
 	if saharaServiceRef then
 		saharaServiceRef.SetSmeltBoostMultiplier(player, bestMult)
-		saharaServiceRef.SetHasUmbrella(player, owned ~= nil and owned["sun_umbrella"] == true)
+		local hasUmbrella = if owned then owned["sun_umbrella"] == true else false
+		saharaServiceRef.SetHasUmbrella(player, hasUmbrella)
 		local rSlots = 0
-		if owned and owned["relic_slot_5"] then
-			rSlots += 1
-		end
-		if owned and owned["relic_slot_6"] then
-			rSlots += 1
+		if owned then
+			if owned["relic_slot_5"] then
+				rSlots += 1
+			end
+			if owned["relic_slot_6"] then
+				rSlots += 1
+			end
 		end
 		if saharaServiceRef.SetRobuxRelicSlots then
 			saharaServiceRef.SetRobuxRelicSlots(player, rSlots)
 		end
 		if saharaServiceRef.SetIsVip then
-			saharaServiceRef.SetIsVip(player, owned ~= nil and owned["vip_pass"] == true)
+			saharaServiceRef.SetIsVip(player, if owned then owned["vip_pass"] == true else false)
 		end
 	end
 end
@@ -139,18 +147,33 @@ function MonetizationService.Init(saharaService: any)
 		if not player then
 			return Enum.ProductPurchaseDecision.NotProcessedYet
 		end
-		local boost = MonetizationConfig.GetBoostByProductId(receiptInfo.ProductId)
-		if boost then
+		-- Wait until player's DataStore profile has finished loading so saved data cannot overwrite this purchase
+		if dataServiceRef and dataServiceRef.IsLoaded and not dataServiceRef.IsLoaded(player) then
+			return Enum.ProductPurchaseDecision.NotProcessedYet
+		end
+
+		local function markReceiptOnce(): boolean
 			local receipts = processedReceiptsByPlayer[player]
 			if not receipts then
 				receipts = {}
 				processedReceiptsByPlayer[player] = receipts
 			end
 			local key = tostring(receiptInfo.PurchaseId)
-			if not receipts[key] then
-				receipts[key] = true
+			if receipts[key] then
+				return false
+			end
+			receipts[key] = true
+			return true
+		end
+
+		local boost = MonetizationConfig.GetBoostByProductId(receiptInfo.ProductId)
+		if boost then
+			if markReceiptOnce() then
 				if saharaServiceRef.AddRobuxBoostLevel then
 					saharaServiceRef.AddRobuxBoostLevel(player, boost.id)
+				end
+				if dataServiceRef and dataServiceRef.SaveProfile then
+					dataServiceRef.SaveProfile(player)
 				end
 				remotes.NotifyToast:FireClient(player, string.format("Upgraded %s!", boost.name))
 			end
@@ -162,16 +185,11 @@ function MonetizationService.Init(saharaService: any)
 			return Enum.ProductPurchaseDecision.NotProcessedYet
 		end
 
-		local receipts = processedReceiptsByPlayer[player]
-		if not receipts then
-			receipts = {}
-			processedReceiptsByPlayer[player] = receipts
-		end
-
-		local key = tostring(receiptInfo.PurchaseId)
-		if not receipts[key] then
-			receipts[key] = true
+		if markReceiptOnce() then
 			saharaServiceRef.AddCoins(player, pack.coins)
+			if dataServiceRef and dataServiceRef.SaveProfile then
+				dataServiceRef.SaveProfile(player)
+			end
 			remotes.NotifyToast:FireClient(player, string.format("+%d Coins from %s!", pack.coins, pack.name))
 		end
 
@@ -182,10 +200,27 @@ function MonetizationService.Init(saharaService: any)
 		if typeof(passId) ~= "string" then
 			return
 		end
-		local pass: any = MonetizationConfig.GetPassById(passId) or MonetizationConfig.GetUtilityPassById(passId)
+		local smeltPass = MonetizationConfig.GetPassById(passId)
+		local utilPass = if not smeltPass then MonetizationConfig.GetUtilityPassById(passId) else nil
+		local pass: any = smeltPass or utilPass
 		if not pass then
 			return
 		end
+
+		local owned = ownedPassesByPlayer[player]
+		if owned and owned[pass.id] then
+			remotes.NotifyToast:FireClient(player, string.format("You already own %s!", pass.name))
+			return
+		end
+		-- Prevent buying a lower-tier non-stacking smelt pass when a higher tier is already owned
+		if smeltPass and saharaServiceRef and saharaServiceRef.GetPlayerState then
+			local st = saharaServiceRef.GetPlayerState(player)
+			if st and st.robuxSmeltMult >= smeltPass.mult then
+				remotes.NotifyToast:FireClient(player, "You already own an equal or faster Smelt Speed pass!")
+				return
+			end
+		end
+
 		if pass.gamePassId > 0 then
 			MarketplaceService:PromptGamePassPurchase(player, pass.gamePassId)
 		elseif RunService:IsStudio() then
@@ -224,6 +259,18 @@ function MonetizationService.Init(saharaService: any)
 		if not boost then
 			return
 		end
+		-- Server-side cap guard: never charge Robux if boost is already at maxLevel
+		if saharaServiceRef and saharaServiceRef.GetPlayerState then
+			local st = saharaServiceRef.GetPlayerState(player)
+			if st then
+				local curLevel = if boost.id == "luck_boost" then st.robuxLuckLevel else st.robuxGlassPriceLevel
+				if curLevel >= boost.maxLevel then
+					remotes.NotifyToast:FireClient(player, string.format("%s is already maxed (Lv.%d/%d)!", boost.name, curLevel, boost.maxLevel))
+					return
+				end
+			end
+		end
+
 		if boost.productId > 0 then
 			MarketplaceService:PromptProductPurchase(player, boost.productId)
 		elseif RunService:IsStudio() then

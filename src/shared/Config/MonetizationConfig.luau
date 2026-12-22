@@ -64,7 +64,7 @@ local MonetizationConfig = {
 			name = "Relic Slot #6 (VIP)",
 			priceRobux = 199,
 			gamePassId = 0,
-			desc = "Equip +1 extra Relic accessory forever (Max 6)",
+			desc = "Equip +1 extra Relic accessory forever (+1 more with VIP Club)",
 		},
 	} :: { UtilityPassDef },
 

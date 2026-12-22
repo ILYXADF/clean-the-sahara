@@ -15,13 +15,12 @@ type PadRuntime = {
 	party: { Player },
 	countdown: number,
 	isLaunching: boolean,
-	lastTick: number,
 	glowParts: { BasePart },
-	topMat: BasePart,
 	pointLight: PointLight,
 	emitter: ParticleEmitter,
 	statusLabel: TextLabel,
 	countLabel: TextLabel,
+	lastVisualKey: string,
 }
 
 local LobbyService = {}
@@ -57,18 +56,7 @@ local function makePart(props: {
 	return part
 end
 
-local function isPlayerAliveOnPad(player: Player, def: LobbyConfig.PadDefinition): boolean
-	local character = player.Character
-	if not character then
-		return false
-	end
-	local humanoid = character:FindFirstChildOfClass("Humanoid")
-	local hrp = character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if not humanoid or humanoid.Health <= 0 or not hrp then
-		return false
-	end
-
-	local pos = hrp.Position
+local function isPosOnPad(pos: Vector3, def: LobbyConfig.PadDefinition): boolean
 	local halfX = def.size.X * 0.5
 	local halfZ = def.size.Z * 0.5
 	local dx = math.abs(pos.X - def.position.X)
@@ -255,26 +243,37 @@ local function buildPadVisuals(def: LobbyConfig.PadDefinition, parent: Instance)
 		party = {},
 		countdown = LobbyConfig.COUNTDOWN_SECONDS,
 		isLaunching = false,
-		lastTick = os.clock(),
 		glowParts = glowParts,
-		topMat = topMat,
 		pointLight = pointLight,
 		emitter = emitter,
 		statusLabel = statusLabel,
 		countLabel = countLabel,
+		lastVisualKey = "idle:0",
 	}
 end
 
 local function applyPadVisualState(pad: PadRuntime)
+	local partyCount = #pad.party
+	local remSec = if partyCount > 0 and not pad.isLaunching then math.max(0, math.ceil(pad.countdown)) else 0
+	local visualKey = if pad.isLaunching
+		then "launch:" .. tostring(partyCount)
+		elseif partyCount > 0 then "active:" .. tostring(partyCount) .. ":" .. tostring(remSec)
+		else "idle:0"
+
+	if pad.lastVisualKey == visualKey then
+		return
+	end
+	pad.lastVisualKey = visualKey
+
 	local targetColor = pad.def.idleColor
 	local statusText = "STEP ON PAD TO JOIN"
 
 	if pad.isLaunching then
 		targetColor = pad.def.launchColor
 		statusText = "LAUNCHING..."
-	elseif #pad.party > 0 then
+	elseif partyCount > 0 then
 		targetColor = pad.def.activeColor
-		statusText = string.format("STARTING IN %ds", math.max(0, math.ceil(pad.countdown)))
+		statusText = string.format("STARTING IN %ds", remSec)
 	end
 
 	for _, part in ipairs(pad.glowParts) do
@@ -282,7 +281,7 @@ local function applyPadVisualState(pad: PadRuntime)
 	end
 	pad.pointLight.Color = targetColor
 	pad.emitter.Color = ColorSequence.new(targetColor)
-	pad.countLabel.Text = string.format("%d / %d Players", #pad.party, LobbyConfig.MAX_PARTY_SIZE)
+	pad.countLabel.Text = string.format("%d / %d Players", partyCount, LobbyConfig.MAX_PARTY_SIZE)
 	pad.statusLabel.Text = statusText
 end
 
@@ -342,7 +341,7 @@ local function buildWorld()
 	-- Central Oasis Fountain
 	local fPos = Vector3.new(0, 1, -12)
 	makePart({ name = "FountainRim", size = Vector3.new(26, 1.4, 26), position = fPos + Vector3.new(0, 0.7, 0), color = Color3.fromRGB(186, 152, 102), material = Enum.Material.Sandstone, parent = lobbyFolder })
-	local pool = makePart({ name = "FountainPool", size = Vector3.new(22, 0.6, 22), position = fPos + Vector3.new(0, 1.2, 0), color = Color3.fromRGB(52, 204, 224), material = Enum.Material.Glass, canCollide = false, parent = lobbyFolder })
+	makePart({ name = "FountainPool", size = Vector3.new(22, 0.6, 22), position = fPos + Vector3.new(0, 1.2, 0), color = Color3.fromRGB(52, 204, 224), material = Enum.Material.Glass, canCollide = false, transparency = 0.2, parent = lobbyFolder })
 	makePart({ name = "FountainSpire", size = Vector3.new(4, 10, 4), position = fPos + Vector3.new(0, 5, 0), color = Color3.fromRGB(212, 178, 118), material = Enum.Material.Sandstone, parent = lobbyFolder })
 	local fTop = makePart({ name = "FountainOrb", size = Vector3.new(2.6, 2.6, 2.6), position = fPos + Vector3.new(0, 11.2, 0), color = Color3.fromRGB(115, 242, 255), material = Enum.Material.Neon, parent = lobbyFolder })
 	local fEmitter = Instance.new("ParticleEmitter")
@@ -353,7 +352,6 @@ local function buildWorld()
 	fEmitter.Speed = NumberRange.new(4, 8)
 	fEmitter.EmissionDirection = Enum.NormalId.Top
 	fEmitter.Parent = fTop
-	pool.Transparency = 0.2
 
 	-- 4 Decorative Palm Trees around the Fountain
 	for pIdx, pOff in ipairs({ Vector3.new(-22, 1, -30), Vector3.new(22, 1, -30), Vector3.new(-22, 1, 6), Vector3.new(22, 1, 6) }) do
@@ -372,6 +370,60 @@ local function buildWorld()
 	spawn.Material = Enum.Material.WoodPlanks
 	spawn.Duration = 0
 	spawn.Parent = lobbyFolder
+
+	-- Instant Deploy Portal right in front of Spawn for zero-friction solo entry
+	local quickPos = LobbyConfig.LOBBY_SPAWN_POS + Vector3.new(0, -3.3, -14)
+	local quickPad = makePart({
+		name = "QuickDeployPad",
+		size = Vector3.new(10, 0.5, 6),
+		position = quickPos,
+		color = Color3.fromRGB(56, 232, 145),
+		material = Enum.Material.Neon,
+		canCollide = false,
+		parent = lobbyFolder,
+	})
+	local quickPrompt = Instance.new("ProximityPrompt")
+	quickPrompt.KeyboardKeyCode = Enum.KeyCode.E
+	quickPrompt.ActionText = "Deploy to Sahara"
+	quickPrompt.ObjectText = "Instant Solo Deploy"
+	quickPrompt.HoldDuration = 0
+	quickPrompt.MaxActivationDistance = 12
+	quickPrompt.RequiresLineOfSight = false
+	quickPrompt.Parent = quickPad
+	quickPrompt.Triggered:Connect(function(player: Player)
+		if not saharaServiceRef then
+			return
+		end
+		local spawnBase = saharaServiceRef.GetSpawnPosition()
+		local char = player.Character
+		if char then
+			char:PivotTo(CFrame.new(spawnBase))
+		end
+		saharaServiceRef.SetPlayerInSahara(player, true)
+	end)
+
+	local quickSign = makePart({
+		name = "QuickDeploySign",
+		size = Vector3.new(12, 2.4, 0.4),
+		position = quickPos + Vector3.new(0, 4.8, 0),
+		color = Color3.fromRGB(24, 20, 16),
+		material = Enum.Material.Wood,
+		canCollide = false,
+		parent = lobbyFolder,
+	})
+	for _, face in ipairs({ Enum.NormalId.Front, Enum.NormalId.Back }) do
+		local qGui = Instance.new("SurfaceGui")
+		qGui.Face = face
+		qGui.Parent = quickSign
+		local qLbl = Instance.new("TextLabel")
+		qLbl.Size = UDim2.fromScale(1, 1)
+		qLbl.BackgroundTransparency = 1
+		qLbl.Font = Enum.Font.GothamBlack
+		qLbl.Text = "INSTANT DEPLOY [E] — START DIGGING NOW!"
+		qLbl.TextColor3 = Color3.fromRGB(115, 255, 168)
+		qLbl.TextScaled = true
+		qLbl.Parent = qGui
+	end
 
 	-- VIP Lounge Pedestal
 	local vipPos = Vector3.new(42, 1.2, 52)
@@ -496,6 +548,7 @@ local function launchPad(pad: PadRuntime)
 					local code = TeleportService:ReserveServer(LobbyConfig.SAHARA_PLACE_ID)
 					local options = Instance.new("TeleportOptions")
 					options.ReservedServerAccessCode = code
+					options:SetTeleportData({ fromLobby = true })
 					TeleportService:TeleportAsync(LobbyConfig.SAHARA_PLACE_ID, validSquad, options)
 				end)
 				if not ok then
@@ -533,34 +586,56 @@ local function launchPad(pad: PadRuntime)
 		table.clear(pad.party)
 		pad.countdown = LobbyConfig.COUNTDOWN_SECONDS
 		pad.isLaunching = false
-		pad.lastTick = os.clock()
 		applyPadVisualState(pad)
 		broadcastIfChanged(true)
 	end)
 end
 
 local function updatePads(dt: number)
+	-- Collect alive player positions once per tick instead of repeating per pad
+	local alivePos: { [Player]: Vector3 } = {}
+	local players = Players:GetPlayers()
+	for _, p in ipairs(players) do
+		local char = p.Character
+		if char then
+			local hum = char:FindFirstChildOfClass("Humanoid")
+			local hrp = char:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if hum and hum.Health > 0 and hrp then
+				alivePos[p] = hrp.Position
+			end
+		end
+	end
+
+	local anyChanged = false
 	for _, pad in ipairs(pads) do
 		if pad.isLaunching then
 			continue
 		end
 
+		local prevCount = #pad.party
+		local prevCeil = math.ceil(pad.countdown)
+		local partyChanged = false
+
 		-- Keep existing members who are still standing on the pad
 		local nextParty: { Player } = {}
 		local inParty: { [Player]: boolean } = {}
 		for _, p in ipairs(pad.party) do
-			if p.Parent == Players and isPlayerAliveOnPad(p, pad.def) then
+			local pos = alivePos[p]
+			if pos and isPosOnPad(pos, pad.def) then
 				table.insert(nextParty, p)
 				inParty[p] = true
+			else
+				partyChanged = true
 			end
 		end
 
 		-- Add new players standing on the pad up to MAX_PARTY_SIZE
 		if #nextParty < LobbyConfig.MAX_PARTY_SIZE then
-			for _, p in ipairs(Players:GetPlayers()) do
-				if not inParty[p] and isPlayerAliveOnPad(p, pad.def) then
+			for p, pos in pairs(alivePos) do
+				if not inParty[p] and isPosOnPad(pos, pad.def) then
 					table.insert(nextParty, p)
 					inParty[p] = true
+					partyChanged = true
 					if #nextParty >= LobbyConfig.MAX_PARTY_SIZE then
 						break
 					end
@@ -568,7 +643,10 @@ local function updatePads(dt: number)
 			end
 		end
 
-		pad.party = nextParty
+		if partyChanged or #nextParty ~= prevCount then
+			pad.party = nextParty
+			anyChanged = true
+		end
 
 		if #pad.party > 0 then
 			pad.countdown -= dt
@@ -577,14 +655,20 @@ local function updatePads(dt: number)
 				launchPad(pad)
 				continue
 			end
-		else
+			if math.ceil(pad.countdown) ~= prevCeil then
+				anyChanged = true
+			end
+		elseif pad.countdown ~= LobbyConfig.COUNTDOWN_SECONDS then
 			pad.countdown = LobbyConfig.COUNTDOWN_SECONDS
+			anyChanged = true
 		end
 
 		applyPadVisualState(pad)
 	end
 
-	broadcastIfChanged(false)
+	if anyChanged then
+		broadcastIfChanged(false)
+	end
 end
 
 function LobbyService.Init(saharaService: any?)
@@ -610,7 +694,7 @@ function LobbyService.Init(saharaService: any?)
 
 	Players.PlayerAdded:Connect(function(player: Player)
 		task.defer(function()
-			local snapshot, _ = buildSnapshot()
+			local snapshot = buildSnapshot()
 			remotes.PadStateChanged:FireClient(player, snapshot)
 		end)
 	end)

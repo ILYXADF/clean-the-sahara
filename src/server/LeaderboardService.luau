@@ -2,7 +2,6 @@
 
 local DataStoreService = game:GetService("DataStoreService")
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local LeaderboardService = {}
@@ -23,6 +22,8 @@ local saharaServiceRef: any = nil
 local boards: { BoardVisual } = {}
 local warnedDisabled = false
 local nameCache: { [number]: string } = {}
+local lastSubmittedGrains: { [number]: number } = {}
+local lastSubmittedPrestige: { [number]: number } = {}
 
 local function resolveName(userId: number): string
 	if nameCache[userId] then
@@ -130,19 +131,27 @@ local function fetchEntries(kind: string): { BoardEntry }
 end
 
 local function refreshBoards()
-	-- Submit live player scores first
+	-- Submit live player scores only when changed to stay well within OrderedDataStore budgets
 	for _, p in ipairs(Players:GetPlayers()) do
 		local st = if saharaServiceRef then saharaServiceRef.GetPlayerState(p) else nil
 		if st then
-			if grainsStore and st.totalGrains > 0 then
-				pcall(function()
-					(grainsStore :: OrderedDataStore):SetAsync(tostring(p.UserId), math.floor(st.totalGrains))
+			local grainsVal = math.floor(st.totalGrains)
+			if grainsStore and grainsVal > 0 and lastSubmittedGrains[p.UserId] ~= grainsVal then
+				local ok = pcall(function()
+					(grainsStore :: OrderedDataStore):SetAsync(tostring(p.UserId), grainsVal)
 				end)
+				if ok then
+					lastSubmittedGrains[p.UserId] = grainsVal
+				end
 			end
-			if prestigeStore and st.prestige > 0 then
-				pcall(function()
-					(prestigeStore :: OrderedDataStore):SetAsync(tostring(p.UserId), math.floor(st.prestige))
+			local prestigeVal = math.floor(st.prestige)
+			if prestigeStore and prestigeVal > 0 and lastSubmittedPrestige[p.UserId] ~= prestigeVal then
+				local ok = pcall(function()
+					(prestigeStore :: OrderedDataStore):SetAsync(tostring(p.UserId), prestigeVal)
 				end)
+				if ok then
+					lastSubmittedPrestige[p.UserId] = prestigeVal
+				end
 			end
 		end
 	end
@@ -155,10 +164,11 @@ local function refreshBoards()
 		local unit = if board.kind == "grains" then " grains" else " P"
 		for i, lbl in ipairs(board.rows) do
 			local entry = source[i]
-			if entry then
-				lbl.Text = string.format(" #%d  %s — %d%s", i, entry.name, entry.value, unit)
-			else
-				lbl.Text = string.format(" #%d  ---", i)
+			local nextText = if entry
+				then string.format(" #%d  %s — %d%s", i, entry.name, entry.value, unit)
+				else string.format(" #%d  ---", i)
+			if lbl.Text ~= nextText then
+				lbl.Text = nextText
 			end
 		end
 	end
@@ -191,6 +201,11 @@ function LeaderboardService.Init(saharaService: any)
 	-- Sahara Basecamp leaderboard (beside Upgrade Shop Stall)
 	local shopPos = saharaService.GetShopPosition()
 	createBoardWall("SaharaTopGrains", "TOP SAND CLEARED", shopPos + Vector3.new(34, 5.5, 0), 180, "grains", lbFolder)
+
+	Players.PlayerRemoving:Connect(function(player: Player)
+		lastSubmittedGrains[player.UserId] = nil
+		lastSubmittedPrestige[player.UserId] = nil
+	end)
 
 	task.spawn(function()
 		task.wait(3)

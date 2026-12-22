@@ -7,6 +7,10 @@ export type PlayerSaveData = {
 	coins: number,
 	totalGrains: number,
 	prestige: number,
+	carriedGrains: number,
+	carriedPanels: { any },
+	conveyorPanels: { any },
+	smeltQueue: { any },
 	upgrades: { [string]: number },
 	equippedToolId: string,
 	toolLevels: { [string]: number },
@@ -27,6 +31,8 @@ local STORE_NAME = "CleanTheSahara_v1"
 local store: DataStore? = nil
 local warnedApiDisabled = false
 local loadedProfiles: { [Player]: boolean } = {}
+local loadFailedProfiles: { [Player]: boolean } = {}
+local savingProfiles: { [Player]: boolean } = {}
 local saharaServiceRef: any = nil
 local monetizationServiceRef: any = nil
 
@@ -35,6 +41,10 @@ local function getDefaultData(): PlayerSaveData
 		coins = 0,
 		totalGrains = 0,
 		prestige = 0,
+		carriedGrains = 0,
+		carriedPanels = {},
+		conveyorPanels = {},
+		smeltQueue = {},
 		upgrades = {
 			MaxCarry = 1,
 			WalkSpeed = 1,
@@ -61,41 +71,57 @@ local function getDefaultData(): PlayerSaveData
 end
 
 local function trimReceipts(receipts: { [string]: boolean }): { [string]: boolean }
-	local keys = {}
-	for k, v in pairs(receipts) do
+	local count = 0
+	for _, v in pairs(receipts) do
 		if v then
-			table.insert(keys, k)
+			count += 1
 		end
 	end
-	if #keys <= 50 then
+	if count <= 50 then
 		return receipts
 	end
 	local trimmed: { [string]: boolean } = {}
-	for i = #keys - 49, #keys do
-		trimmed[keys[i]] = true
+	local kept = 0
+	for k, v in pairs(receipts) do
+		if v then
+			kept += 1
+			if kept > count - 50 then
+				trimmed[k] = true
+			end
+		end
 	end
 	return trimmed
 end
 
 local function buildSavePayload(player: Player): PlayerSaveData
-	local data = getDefaultData()
-	if saharaServiceRef and saharaServiceRef.ExportPlayerData then
-		local exported = saharaServiceRef.ExportPlayerData(player)
-		if exported then
-			data.coins = exported.coins or 0
-			data.totalGrains = exported.totalGrains or 0
-			data.prestige = exported.prestige or 0
-			data.upgrades = exported.upgrades or data.upgrades
-			data.equippedToolId = exported.equippedToolId or "bare_hands"
-			data.toolLevels = exported.toolLevels or { bare_hands = 1 }
-			data.ownedVehicles = exported.ownedVehicles or {}
-			data.equippedVehicleId = exported.equippedVehicleId
-			data.robuxLuckLevel = exported.robuxLuckLevel or 0
-			data.robuxGlassPriceLevel = exported.robuxGlassPriceLevel or 0
-			data.discoveredRelics = exported.discoveredRelics or {}
-			data.equippedRelics = exported.equippedRelics or {}
-			data.coinRelicSlots = exported.coinRelicSlots or 0
-		end
+	local exported = if saharaServiceRef and saharaServiceRef.ExportPlayerData
+		then saharaServiceRef.ExportPlayerData(player)
+		else nil
+	local data: PlayerSaveData
+	if exported then
+		data = {
+			coins = exported.coins or 0,
+			totalGrains = exported.totalGrains or 0,
+			prestige = exported.prestige or 0,
+			carriedGrains = exported.carriedGrains or 0,
+			carriedPanels = exported.carriedPanels or {},
+			conveyorPanels = exported.conveyorPanels or {},
+			smeltQueue = exported.smeltQueue or {},
+			upgrades = exported.upgrades or getDefaultData().upgrades,
+			equippedToolId = exported.equippedToolId or "bare_hands",
+			toolLevels = exported.toolLevels or { bare_hands = 1 },
+			ownedVehicles = exported.ownedVehicles or {},
+			equippedVehicleId = exported.equippedVehicleId,
+			robuxLuckLevel = exported.robuxLuckLevel or 0,
+			robuxGlassPriceLevel = exported.robuxGlassPriceLevel or 0,
+			discoveredRelics = exported.discoveredRelics or {},
+			equippedRelics = exported.equippedRelics or {},
+			coinRelicSlots = exported.coinRelicSlots or 0,
+			ownedPasses = {},
+			processedReceipts = {},
+		}
+	else
+		data = getDefaultData()
 	end
 	if monetizationServiceRef then
 		data.ownedPasses = monetizationServiceRef.GetOwnedPasses(player)
@@ -104,12 +130,17 @@ local function buildSavePayload(player: Player): PlayerSaveData
 	return data
 end
 
-function DataService.LoadProfile(player: Player)
-	if loadedProfiles[player] then
+function DataService.IsLoaded(player: Player): boolean
+	return loadedProfiles[player] == true
+end
+
+local function loadProfile(player: Player)
+	if loadedProfiles[player] or loadFailedProfiles[player] then
 		return
 	end
 	local key = "player_" .. tostring(player.UserId)
 	local data = getDefaultData()
+	local readOk = true
 
 	if store then
 		local ok, result = pcall(function()
@@ -119,6 +150,16 @@ function DataService.LoadProfile(player: Player)
 			data.coins = result.coins or 0
 			data.totalGrains = result.totalGrains or 0
 			data.prestige = result.prestige or 0
+			data.carriedGrains = if typeof(result.carriedGrains) == "number" then result.carriedGrains else 0
+			if typeof(result.carriedPanels) == "table" then
+				data.carriedPanels = result.carriedPanels
+			end
+			if typeof(result.conveyorPanels) == "table" then
+				data.conveyorPanels = result.conveyorPanels
+			end
+			if typeof(result.smeltQueue) == "table" then
+				data.smeltQueue = result.smeltQueue
+			end
 			if typeof(result.upgrades) == "table" then
 				for k, v in pairs(result.upgrades) do
 					if typeof(v) == "number" then
@@ -162,13 +203,20 @@ function DataService.LoadProfile(player: Player)
 			if typeof(result.processedReceipts) == "table" then
 				data.processedReceipts = result.processedReceipts
 			end
-		elseif not ok and not warnedApiDisabled then
-			warnedApiDisabled = true
-			warn("[DataService] DataStore read failed (enable Studio API Services for saving):", result)
+		elseif not ok then
+			-- CRITICAL: Never mark a failed DataStore read as loaded, or SaveProfile would overwrite the player's real save!
+			readOk = false
+			loadFailedProfiles[player] = true
+			if not warnedApiDisabled then
+				warnedApiDisabled = true
+				warn("[DataService] DataStore read failed (saving disabled for affected session to prevent data wipe):", result)
+			end
 		end
 	end
 
-	loadedProfiles[player] = true
+	if readOk then
+		loadedProfiles[player] = true
+	end
 	if saharaServiceRef and saharaServiceRef.ApplySavedData then
 		saharaServiceRef.ApplySavedData(player, data)
 	end
@@ -177,19 +225,38 @@ function DataService.LoadProfile(player: Player)
 	end
 end
 
-function DataService.SaveProfile(player: Player)
-	if not loadedProfiles[player] or not store then
-		return
+function DataService.SaveProfile(player: Player): boolean
+	if not loadedProfiles[player] or loadFailedProfiles[player] or not store then
+		return false
 	end
+	if savingProfiles[player] then
+		return false
+	end
+	savingProfiles[player] = true
 	local key = "player_" .. tostring(player.UserId)
 	local payload = buildSavePayload(player)
 	local ok, err = pcall(function()
-		(store :: DataStore):SetAsync(key, payload)
+		(store :: DataStore):UpdateAsync(key, function(oldData: any)
+			if typeof(oldData) == "table" then
+				-- Preserve any processed receipts from previous saves so purchases are never double-granted
+				if typeof(oldData.processedReceipts) == "table" then
+					for rKey, val in pairs(oldData.processedReceipts) do
+						if val then
+							payload.processedReceipts[rKey] = true
+						end
+					end
+					payload.processedReceipts = trimReceipts(payload.processedReceipts)
+				end
+			end
+			return payload
+		end)
 	end)
+	savingProfiles[player] = nil
 	if not ok and not warnedApiDisabled then
 		warnedApiDisabled = true
 		warn("[DataService] DataStore write failed:", err)
 	end
+	return ok
 end
 
 function DataService.Init(saharaService: any, monetizationService: any)
@@ -206,28 +273,42 @@ function DataService.Init(saharaService: any, monetizationService: any)
 	end
 
 	for _, p in ipairs(Players:GetPlayers()) do
-		task.spawn(DataService.LoadProfile, p)
+		task.spawn(loadProfile, p)
 	end
 	Players.PlayerAdded:Connect(function(player: Player)
-		task.spawn(DataService.LoadProfile, player)
+		task.spawn(loadProfile, player)
 	end)
 	Players.PlayerRemoving:Connect(function(player: Player)
 		DataService.SaveProfile(player)
 		loadedProfiles[player] = nil
+		loadFailedProfiles[player] = nil
+		savingProfiles[player] = nil
 	end)
 
 	task.spawn(function()
 		while true do
 			task.wait(60)
 			for _, p in ipairs(Players:GetPlayers()) do
-				DataService.SaveProfile(p)
+				task.spawn(DataService.SaveProfile, p)
 			end
 		end
 	end)
 
 	game:BindToClose(function()
-		for _, p in ipairs(Players:GetPlayers()) do
-			DataService.SaveProfile(p)
+		local players = Players:GetPlayers()
+		local remaining = #players
+		if remaining == 0 then
+			return
+		end
+		for _, p in ipairs(players) do
+			task.spawn(function()
+				DataService.SaveProfile(p)
+				remaining -= 1
+			end)
+		end
+		local deadline = os.clock() + 20
+		while remaining > 0 and os.clock() < deadline do
+			task.wait(0.1)
 		end
 	end)
 end

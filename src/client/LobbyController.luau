@@ -9,6 +9,7 @@ local LobbyConfig = require(Shared:WaitForChild("Config"):WaitForChild("LobbyCon
 local Remotes = require(Shared:WaitForChild("Remotes"))
 
 local LobbyController = {}
+local FADE_TWEEN_INFO = TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 
 function LobbyController.Init()
 	local localPlayer = Players.LocalPlayer
@@ -20,6 +21,41 @@ function LobbyController.Init()
 	screenGui.ResetOnSpawn = false
 	screenGui.IgnoreGuiInset = true
 	screenGui.Parent = playerGui
+
+	-- Top-left Unstuck button (shown in Lobby; hidden once inside Sahara where SaharaGui has its own bar)
+	local lobbyUnstuckBtn = Instance.new("TextButton")
+	lobbyUnstuckBtn.Name = "LobbyUnstuckButton"
+	lobbyUnstuckBtn.Size = UDim2.fromOffset(112, 32)
+	lobbyUnstuckBtn.Position = UDim2.fromOffset(16, 66)
+	lobbyUnstuckBtn.BackgroundColor3 = Color3.fromRGB(24, 32, 36)
+	lobbyUnstuckBtn.BackgroundTransparency = 0.15
+	lobbyUnstuckBtn.Font = Enum.Font.GothamBold
+	lobbyUnstuckBtn.Text = "UNSTUCK [U]"
+	lobbyUnstuckBtn.TextColor3 = Color3.fromRGB(130, 235, 255)
+	lobbyUnstuckBtn.TextScaled = true
+	lobbyUnstuckBtn.Parent = screenGui
+	local luCorner = Instance.new("UICorner")
+	luCorner.CornerRadius = UDim.new(0, 8)
+	luCorner.Parent = lobbyUnstuckBtn
+	local luStroke = Instance.new("UIStroke")
+	luStroke.Color = Color3.fromRGB(92, 214, 245)
+	luStroke.Thickness = 1.2
+	luStroke.Transparency = 0.4
+	luStroke.Parent = lobbyUnstuckBtn
+	local luPad = Instance.new("UIPadding")
+	luPad.PaddingLeft = UDim.new(0, 8)
+	luPad.PaddingRight = UDim.new(0, 8)
+	luPad.PaddingTop = UDim.new(0, 5)
+	luPad.PaddingBottom = UDim.new(0, 5)
+	luPad.Parent = lobbyUnstuckBtn
+
+	lobbyUnstuckBtn.Activated:Connect(function()
+		remotes.Unstuck:FireServer()
+	end)
+
+	remotes.PlayerStatsUpdated.OnClientEvent:Connect(function(payload: { [string]: any })
+		lobbyUnstuckBtn.Visible = not (payload.inSahara == true)
+	end)
 
 	-- Bottom-center Party Panel (shown only while standing on a pad)
 	local panel = Instance.new("Frame")
@@ -112,13 +148,8 @@ function LobbyController.Init()
 	remotes.PadStateChanged.OnClientEvent:Connect(function(snapshot: { any })
 		local foundPad: any = nil
 		for _, padState in ipairs(snapshot) do
-			for _, userId in ipairs(padState.userIds) do
-				if userId == localPlayer.UserId then
-					foundPad = padState
-					break
-				end
-			end
-			if foundPad then
+			if table.find(padState.userIds, localPlayer.UserId) then
+				foundPad = padState
 				break
 			end
 		end
@@ -149,10 +180,10 @@ function LobbyController.Init()
 				payload.count or 1,
 				LobbyConfig.MAX_PARTY_SIZE
 			)
-			TweenService:Create(overlay, TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			TweenService:Create(overlay, FADE_TWEEN_INFO, {
 				BackgroundTransparency = 0.08,
 			}):Play()
-			TweenService:Create(overlayText, TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			TweenService:Create(overlayText, FADE_TWEEN_INFO, {
 				TextTransparency = 0,
 			}):Play()
 		elseif payload.phase == "arrived" or payload.phase == "error" then
@@ -160,10 +191,10 @@ function LobbyController.Init()
 				overlayText.Text = payload.message
 				task.wait(1.2)
 			end
-			local fadeBg = TweenService:Create(overlay, TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			local fadeBg = TweenService:Create(overlay, FADE_TWEEN_INFO, {
 				BackgroundTransparency = 1,
 			})
-			local fadeText = TweenService:Create(overlayText, TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			local fadeText = TweenService:Create(overlayText, FADE_TWEEN_INFO, {
 				TextTransparency = 1,
 			})
 			fadeBg:Play()
