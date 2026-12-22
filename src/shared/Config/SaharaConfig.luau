@@ -20,6 +20,17 @@ local SaharaConfig = {
 	PRESTIGE_BASE_COST = 1500,
 	PRESTIGE_COST_SCALE = 2.5,
 	PRESTIGE_BONUS_PER_LEVEL = 0.5,
+
+	HEAT_GAIN_PER_SEC = 6.5,
+	HEAT_COOL_PER_SEC = 24.0,
+	WATER_COOL_AMOUNT = 45,
+	OASIS_SHADE_RADIUS = 18,
+	OASIS_OFFSETS = {
+		Vector3.new(-85, 0, -60),
+		Vector3.new(90, 0, -45),
+		Vector3.new(-75, 0, 55),
+		Vector3.new(80, 0, 35),
+	},
 }
 
 function SaharaConfig.GetPrestigeCost(currentPrestige: number): number

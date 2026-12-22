@@ -13,7 +13,7 @@ export type UpgradeDefinition = {
 }
 
 local UpgradeConfig = {
-	ORDER = { "GrainsPerScoop", "MaxCarry", "FurnaceSpeed", "GlassValue", "ScoopRadius", "ScoopCooldown" },
+	ORDER = { "GrainsPerScoop", "MaxCarry", "FurnaceSpeed", "GlassValue", "ScoopRadius", "ScoopCooldown", "WaterCanteen" },
 
 	STATS = {
 		GrainsPerScoop = {
@@ -89,6 +89,18 @@ local UpgradeConfig = {
 				{ value = 0.40, cost = 160 },
 				{ value = 0.28, cost = 460 },
 				{ value = 0.18, cost = 1200 },
+			},
+		},
+		WaterCanteen = {
+			key = "WaterCanteen",
+			title = "Water Canteen",
+			unit = "sips",
+			levels = {
+				{ value = 0, cost = 0 },
+				{ value = 2, cost = 45 },
+				{ value = 4, cost = 180 },
+				{ value = 7, cost = 550 },
+				{ value = 12, cost = 1500 },
 			},
 		},
 	} :: { [string]: UpgradeDefinition },

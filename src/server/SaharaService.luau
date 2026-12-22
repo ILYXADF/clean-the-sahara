@@ -60,6 +60,10 @@ export type PlayerState = {
 	inSahara: boolean,
 	lastScoop: number,
 	robuxSmeltMult: number,
+	heat: number,
+	waterSips: number,
+	inShade: boolean,
+	hasUmbrella: boolean,
 	nextPanelId: number,
 	upgrades: { [string]: number },
 }
@@ -79,6 +83,7 @@ local computedShopPos = SaharaConfig.SHOP_STAND_POS
 local gridOriginX = 0
 local gridOriginZ = 0
 local nextTileId = 1
+local shadeZones: { { pos: Vector3, radius: number } } = {}
 
 local MAX_SLOPE_DIFF = 2.4
 local physicsQueue: { { gx: number, gz: number } } = {}
@@ -193,6 +198,50 @@ local function updatePrestigeBadge(player: Player)
 	end
 end
 
+local function updateUmbrellaVisual(player: Player)
+	local state = playerStates[player]
+	local char = player.Character
+	if not state or not char then
+		return
+	end
+	local existing = char:FindFirstChild("SunUmbrellaModel")
+	if existing then
+		existing:Destroy()
+	end
+	if not state.hasUmbrella then
+		return
+	end
+	local torso = (char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")) :: BasePart?
+	if not torso then
+		return
+	end
+
+	local model = Instance.new("Model")
+	model.Name = "SunUmbrellaModel"
+	model.Parent = char
+
+	local function weldPart(size: Vector3, offset: CFrame, color: Color3, mat: Enum.Material): Part
+		local p = Instance.new("Part")
+		p.Size = size
+		p.Color = color
+		p.Material = mat
+		p.CanCollide = false
+		p.CanQuery = false
+		p.Massless = true
+		p.CFrame = torso.CFrame * offset
+		p.Parent = model
+		local w = Instance.new("WeldConstraint")
+		w.Part0 = torso
+		w.Part1 = p
+		w.Parent = p
+		return p
+	end
+
+	weldPart(Vector3.new(0.2, 5.2, 0.2), CFrame.new(0.85, 2.2, 0.35), Color3.fromRGB(132, 86, 48), Enum.Material.Wood)
+	weldPart(Vector3.new(5.6, 0.35, 5.6), CFrame.new(0.85, 4.8, 0.35), Color3.fromRGB(245, 92, 66), Enum.Material.Fabric)
+	weldPart(Vector3.new(2.8, 0.4, 5.7), CFrame.new(0.85, 4.84, 0.35), Color3.fromRGB(255, 245, 220), Enum.Material.Fabric)
+end
+
 local function updateEquippedTool(player: Player)
 	local state = playerStates[player]
 	local char = player.Character
@@ -286,6 +335,11 @@ local function pushPlayerStats(player: Player)
 		friendBonusPct = math.min(4, state.friendCount) * 15,
 		coinMult = SaharaService.GetCoinMultiplier(player),
 		discoveredRelics = state.discoveredRelics,
+		heat = state.heat,
+		waterSips = state.waterSips,
+		maxWaterSips = getUpgradeValue(state, "WaterCanteen"),
+		inShade = state.inShade,
+		hasUmbrella = state.hasUmbrella,
 		inSahara = state.inSahara,
 		upgrades = state.upgrades,
 	})
@@ -748,6 +802,100 @@ local function createSandTile(gx: number, gz: number, wx: number, wz: number, he
 	return tileData
 end
 
+local function buildOasis(parent: Folder, oasisPos: Vector3, index: number)
+	local folder = Instance.new("Folder")
+	folder.Name = "Oasis_" .. tostring(index)
+	folder.Parent = parent
+
+	-- Turquoise water pool
+	makePart({
+		name = "OasisPool",
+		size = Vector3.new(12, 0.4, 10),
+		position = oasisPos + Vector3.new(0, 0.2, 0),
+		color = Color3.fromRGB(52, 204, 218),
+		material = Enum.Material.Glass,
+		canCollide = false,
+		parent = folder,
+	})
+
+	-- Shaded Bedouin canopy
+	local canopyPos = oasisPos + Vector3.new(8, 0, 0)
+	for _, off in ipairs({ Vector3.new(-3, 3.5, -3), Vector3.new(3, 3.5, -3), Vector3.new(-3, 3.5, 3), Vector3.new(3, 3.5, 3) }) do
+		makePart({
+			name = "TentPost",
+			size = Vector3.new(0.4, 7, 0.4),
+			position = canopyPos + off,
+			color = Color3.fromRGB(115, 76, 44),
+			material = Enum.Material.Wood,
+			parent = folder,
+		})
+	end
+	makePart({
+		name = "ShadeCanopy",
+		size = Vector3.new(7.4, 0.4, 7.4),
+		position = canopyPos + Vector3.new(0, 7.1, 0),
+		color = Color3.fromRGB(224, 168, 86),
+		material = Enum.Material.Fabric,
+		parent = folder,
+	})
+
+	-- 3 Palm Trees
+	local treeOffsets = {
+		Vector3.new(-8, 0, -5),
+		Vector3.new(-7, 0, 6),
+		Vector3.new(5, 0, -8),
+	}
+	for tIdx, tOff in ipairs(treeOffsets) do
+		local tBase = oasisPos + tOff
+		makePart({
+			name = "PalmTrunk_" .. tostring(tIdx),
+			size = Vector3.new(1.1, 11, 1.1),
+			position = tBase + Vector3.new(0, 5.5, 0),
+			color = Color3.fromRGB(122, 84, 50),
+			material = Enum.Material.Wood,
+			parent = folder,
+		})
+		makePart({
+			name = "PalmLeavesA_" .. tostring(tIdx),
+			size = Vector3.new(8.5, 0.8, 3.2),
+			position = tBase + Vector3.new(0, 11.2, 0),
+			color = Color3.fromRGB(68, 164, 72),
+			material = Enum.Material.Grass,
+			parent = folder,
+		})
+		makePart({
+			name = "PalmLeavesB_" .. tostring(tIdx),
+			size = Vector3.new(3.2, 0.8, 8.5),
+			position = tBase + Vector3.new(0, 11.2, 0),
+			color = Color3.fromRGB(78, 178, 82),
+			material = Enum.Material.Grass,
+			parent = folder,
+		})
+	end
+
+	local sign = makePart({
+		name = "OasisSign",
+		size = Vector3.new(8, 1.8, 0.4),
+		position = canopyPos + Vector3.new(0, 5.8, -3.5),
+		color = Color3.fromRGB(44, 34, 24),
+		material = Enum.Material.Wood,
+		parent = folder,
+	})
+	for _, face in ipairs({ Enum.NormalId.Front, Enum.NormalId.Back }) do
+		local gui = Instance.new("SurfaceGui")
+		gui.Face = face
+		gui.Parent = sign
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.fromScale(1, 1)
+		lbl.BackgroundTransparency = 1
+		lbl.Font = Enum.Font.GothamBlack
+		lbl.Text = "SHADE OASIS — COOL & REFILL WATER"
+		lbl.TextColor3 = Color3.fromRGB(128, 245, 255)
+		lbl.TextScaled = true
+		lbl.Parent = gui
+	end
+end
+
 local function buildSaharaWorld()
 	local existingMap = Workspace:FindFirstChild("SaharaMap")
 	if existingMap then
@@ -799,6 +947,7 @@ local function buildSaharaWorld()
 	table.clear(gridTiles)
 	table.clear(physicsQueue)
 	table.clear(physicsQueued)
+	table.clear(shadeZones)
 	totalWorldGrains = 0
 	clearedWorldGrains = 0
 	nextTileId = 1
@@ -812,6 +961,19 @@ local function buildSaharaWorld()
 	local shopGridZ = math.clamp(math.round((SaharaConfig.SHOP_STAND_POS.Z - startZ) / SaharaConfig.TILE_SIZE), 0, SaharaConfig.GRID_Z - 1)
 	local shopBaseY = computeRawDuneHeight(shopGridX, shopGridZ)
 	computedShopPos = Vector3.new(SaharaConfig.SHOP_STAND_POS.X, shopBaseY, SaharaConfig.SHOP_STAND_POS.Z)
+	table.insert(shadeZones, { pos = computedShopPos, radius = SaharaConfig.SHOP_PROTECT_RADIUS + 2 })
+
+	local oasisData: { { pos: Vector3, baseY: number } } = {}
+	for _, off in ipairs(SaharaConfig.OASIS_OFFSETS) do
+		local ox = center.X + off.X
+		local oz = center.Z + off.Z
+		local ogx = math.clamp(math.round((ox - startX) / SaharaConfig.TILE_SIZE), 0, SaharaConfig.GRID_X - 1)
+		local ogz = math.clamp(math.round((oz - startZ) / SaharaConfig.TILE_SIZE), 0, SaharaConfig.GRID_Z - 1)
+		local oBaseY = computeRawDuneHeight(ogx, ogz)
+		local oPos = Vector3.new(ox, oBaseY, oz)
+		table.insert(oasisData, { pos = oPos, baseY = oBaseY })
+		table.insert(shadeZones, { pos = oPos, radius = SaharaConfig.OASIS_SHADE_RADIUS })
+	end
 
 	local spawnGridX = math.clamp(math.round((SaharaConfig.BASECAMP_SPAWN_POS.X - startX) / SaharaConfig.TILE_SIZE), 0, SaharaConfig.GRID_X - 1)
 	local spawnGridZ = math.clamp(math.round((SaharaConfig.BASECAMP_SPAWN_POS.Z - startZ) / SaharaConfig.TILE_SIZE), 0, SaharaConfig.GRID_Z - 1)
@@ -828,8 +990,21 @@ local function buildSaharaWorld()
 			local sdz = wz - computedShopPos.Z
 			local shopDist = math.sqrt(sdx * sdx + sdz * sdz)
 			local isProtected = shopDist <= SaharaConfig.SHOP_PROTECT_RADIUS
+			local flatY: number? = if isProtected then shopBaseY else nil
 
-			local height = if isProtected then shopBaseY else computeRawDuneHeight(gx, gz)
+			if not isProtected then
+				for _, od in ipairs(oasisData) do
+					local odx = wx - od.pos.X
+					local odz = wz - od.pos.Z
+					if math.sqrt(odx * odx + odz * odz) <= SaharaConfig.OASIS_SHADE_RADIUS then
+						isProtected = true
+						flatY = od.baseY
+						break
+					end
+				end
+			end
+
+			local height = if flatY then flatY else computeRawDuneHeight(gx, gz)
 			local tileData = createSandTile(gx, gz, wx, wz, height, isProtected)
 			if not isProtected then
 				totalWorldGrains += tileData.hp
@@ -844,6 +1019,9 @@ local function buildSaharaWorld()
 	end
 
 	buildShopStand(basecampFolder, computedShopPos)
+	for idx, od in ipairs(oasisData) do
+		buildOasis(basecampFolder, od.pos, idx)
+	end
 	if relicServiceRef then
 		relicServiceRef.SpawnRelicsForMap(mapFolder, gridTiles)
 	end
@@ -934,6 +1112,19 @@ function SaharaService.AddCoins(player: Player, amount: number)
 	end
 end
 
+function SaharaService.SetHasUmbrella(player: Player, owned: boolean)
+	local state = playerStates[player]
+	if state then
+		state.hasUmbrella = owned
+		if owned then
+			state.heat = 0
+			state.inShade = true
+		end
+		updateUmbrellaVisual(player)
+		pushPlayerStats(player)
+	end
+end
+
 function SaharaService.SetSmeltBoostMultiplier(player: Player, mult: number)
 	local state = playerStates[player]
 	if state then
@@ -996,10 +1187,15 @@ function SaharaService.Init()
 	buildSaharaWorld()
 
 	local function initPlayer(player: Player)
-		player.CharacterAdded:Connect(function()
+		player.CharacterAdded:Connect(function(char: Model)
 			task.wait(0.2)
 			updatePrestigeBadge(player)
 			updateEquippedTool(player)
+			updateUmbrellaVisual(player)
+			local st = playerStates[player]
+			if st and st.inSahara then
+				char:PivotTo(CFrame.new(computedSpawnPos))
+			end
 		end)
 		if not playerStates[player] then
 			playerStates[player] = {
@@ -1016,6 +1212,10 @@ function SaharaService.Init()
 				inSahara = false,
 				lastScoop = 0,
 				robuxSmeltMult = 1,
+				heat = 0,
+				waterSips = 0,
+				inShade = true,
+				hasUmbrella = false,
 				nextPanelId = 1,
 				upgrades = {
 					GrainsPerScoop = 1,
@@ -1024,6 +1224,7 @@ function SaharaService.Init()
 					GlassValue = 1,
 					ScoopRadius = 1,
 					ScoopCooldown = 1,
+					WaterCanteen = 1,
 				},
 			}
 		end
@@ -1233,6 +1434,78 @@ function SaharaService.Init()
 			char:PivotTo(CFrame.new(LobbyConfig.LOBBY_SPAWN_POS))
 		end
 		pushPlayerStats(player)
+	end)
+
+	remotes.DrinkWater.OnServerEvent:Connect(function(player: Player)
+		local state = playerStates[player]
+		if not state or not state.inSahara then
+			return
+		end
+		if state.waterSips > 0 and state.heat > 0 then
+			state.waterSips -= 1
+			state.heat = math.max(0, state.heat - SaharaConfig.WATER_COOL_AMOUNT)
+			pushPlayerStats(player)
+		elseif state.waterSips <= 0 then
+			remotes.NotifyToast:FireClient(player, "Canteen empty! Visit Basecamp or a Shade Oasis to refill.")
+		end
+	end)
+
+	-- Heat / Shade survival loop
+	task.spawn(function()
+		while true do
+			task.wait(0.25)
+			for player, state in pairs(playerStates) do
+				if not state.inSahara then
+					continue
+				end
+				local char = player.Character
+				local humanoid = if char then char:FindFirstChildOfClass("Humanoid") else nil
+				local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+				if not humanoid or humanoid.Health <= 0 or not hrp then
+					continue
+				end
+
+				local prevHeat = state.heat
+				local prevSips = state.waterSips
+				local prevShade = state.inShade
+
+				if state.hasUmbrella then
+					state.heat = 0
+					state.inShade = true
+				else
+					local inZone = false
+					local pos = hrp.Position
+					for _, zone in ipairs(shadeZones) do
+						local dx = pos.X - zone.pos.X
+						local dz = pos.Z - zone.pos.Z
+						if math.sqrt(dx * dx + dz * dz) <= zone.radius then
+							inZone = true
+							break
+						end
+					end
+					state.inShade = inZone
+
+					if inZone then
+						state.heat = math.max(0, state.heat - SaharaConfig.HEAT_COOL_PER_SEC * 0.25)
+						state.waterSips = getUpgradeValue(state, "WaterCanteen")
+					else
+						local canteenLvl = state.upgrades.WaterCanteen or 1
+						local resist = math.min(0.6, (canteenLvl - 1) * 0.1)
+						state.heat = math.min(100, state.heat + SaharaConfig.HEAT_GAIN_PER_SEC * 0.25 * (1 - resist))
+						if state.heat >= 100 then
+							state.heat = 0
+							state.carriedGrains = 0
+							humanoid.Health = 0
+							remotes.NotifyToast:FireClient(player, "HEATSTROKE! You collapsed in the sun and dropped your sand!")
+						end
+					end
+				end
+
+				if math.abs(state.heat - prevHeat) >= 0.4 or state.waterSips ~= prevSips or state.inShade ~= prevShade then
+					pushPlayerStats(player)
+				end
+			end
+		end
 	end)
 
 	-- Furnace smelting loop: converts queued sand batches into sized glass panels on the 5-slot conveyor

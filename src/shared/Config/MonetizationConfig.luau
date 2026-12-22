@@ -19,7 +19,25 @@ export type CoinPackDef = {
 	productId: number,
 }
 
+export type UtilityPassDef = {
+	id: string,
+	name: string,
+	priceRobux: number,
+	gamePassId: number,
+	desc: string,
+}
+
 local MonetizationConfig = {
+	UTILITY_PASSES = {
+		{
+			id = "sun_umbrella",
+			name = "Sun Umbrella",
+			priceRobux = 149,
+			gamePassId = 0,
+			desc = "Blocks 100% of desert heat forever + 3D Umbrella",
+		},
+	} :: { UtilityPassDef },
+
 	SMELT_PASSES = {
 		{
 			id = "smelt_2x",
@@ -54,6 +72,24 @@ local MonetizationConfig = {
 		{ id = "coins_mega", name = "Pharaoh Treasury", coins = 20000, priceRobux = 999, productId = 0 },
 	} :: { CoinPackDef },
 }
+
+function MonetizationConfig.GetUtilityPassById(id: string): UtilityPassDef?
+	for _, pass in ipairs(MonetizationConfig.UTILITY_PASSES) do
+		if pass.id == id then
+			return pass
+		end
+	end
+	return nil
+end
+
+function MonetizationConfig.GetUtilityPassByGamePassId(gamePassId: number): UtilityPassDef?
+	for _, pass in ipairs(MonetizationConfig.UTILITY_PASSES) do
+		if pass.gamePassId > 0 and pass.gamePassId == gamePassId then
+			return pass
+		end
+	end
+	return nil
+end
 
 function MonetizationConfig.GetPassById(id: string): SmeltPassDef?
 	for _, pass in ipairs(MonetizationConfig.SMELT_PASSES) do
