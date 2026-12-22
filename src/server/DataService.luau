@@ -8,6 +8,8 @@ export type PlayerSaveData = {
 	totalGrains: number,
 	prestige: number,
 	upgrades: { [string]: number },
+	equippedToolId: string,
+	toolLevels: { [string]: number },
 	discoveredRelics: { [string]: boolean },
 	equippedRelics: { string },
 	coinRelicSlots: number,
@@ -30,14 +32,18 @@ local function getDefaultData(): PlayerSaveData
 		totalGrains = 0,
 		prestige = 0,
 		upgrades = {
-			GrainsPerScoop = 1,
 			MaxCarry = 1,
+			WalkSpeed = 1,
+			ScoopCooldown = 1,
+			GlassValue = 1,
+			GlassSellBonus = 1,
 			FurnaceSpeed = 1,
 			FurnaceTier = 1,
-			GlassValue = 1,
 			ScoopRadius = 1,
-			ScoopCooldown = 1,
+			WaterCanteen = 1,
 		},
+		equippedToolId = "bare_hands",
+		toolLevels = { bare_hands = 1 },
 		discoveredRelics = {},
 		equippedRelics = {},
 		coinRelicSlots = 0,
@@ -72,6 +78,8 @@ local function buildSavePayload(player: Player): PlayerSaveData
 			data.totalGrains = exported.totalGrains or 0
 			data.prestige = exported.prestige or 0
 			data.upgrades = exported.upgrades or data.upgrades
+			data.equippedToolId = exported.equippedToolId or "bare_hands"
+			data.toolLevels = exported.toolLevels or { bare_hands = 1 }
 			data.discoveredRelics = exported.discoveredRelics or {}
 			data.equippedRelics = exported.equippedRelics or {}
 			data.coinRelicSlots = exported.coinRelicSlots or 0
@@ -106,6 +114,17 @@ function DataService.LoadProfile(player: Player)
 					end
 				end
 			end
+			if typeof(result.equippedToolId) == "string" then
+				data.equippedToolId = result.equippedToolId
+			end
+			if typeof(result.toolLevels) == "table" then
+				for k, v in pairs(result.toolLevels) do
+					if typeof(v) == "number" then
+						data.toolLevels[k] = v
+					end
+				end
+			end
+			data.toolLevels.bare_hands = math.max(1, data.toolLevels.bare_hands or 1)
 			if typeof(result.discoveredRelics) == "table" then
 				data.discoveredRelics = result.discoveredRelics
 			end

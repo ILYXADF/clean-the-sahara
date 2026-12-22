@@ -70,6 +70,8 @@ export type PlayerState = {
 	inShade: boolean,
 	hasUmbrella: boolean,
 	nextPanelId: number,
+	equippedToolId: string,
+	toolLevels: { [string]: number },
 	upgrades: { [string]: number },
 }
 
@@ -197,10 +199,18 @@ local function getEffectiveMaxCarry(state: PlayerState): number
 end
 
 local function getEffectiveScoopPower(state: PlayerState): number
-	local base = getUpgradeValue(state, "GrainsPerScoop")
+	local toolLvl = math.max(1, state.toolLevels[state.equippedToolId] or 1)
+	local base = UpgradeConfig.GetToolGrains(state.equippedToolId, toolLvl)
 	local totals = getRelicTotals(state)
 	local prestigeBonus = state.prestige * 0.20
 	return math.max(1, math.round(base * (1 + prestigeBonus + totals.scoopPct)))
+end
+
+local function getEffectiveCooldown(state: PlayerState): number
+	local toolLvl = math.max(1, state.toolLevels[state.equippedToolId] or 1)
+	local toolCd = UpgradeConfig.GetToolCooldown(state.equippedToolId, toolLvl)
+	local cdMult = getUpgradeValue(state, "ScoopCooldown")
+	return math.max(0.15, toolCd * cdMult)
 end
 
 local function getEffectiveSmeltMult(state: PlayerState): number
@@ -309,6 +319,21 @@ local function updateUmbrellaVisual(player: Player)
 	weldPart(Vector3.new(2.8, 0.4, 5.7), CFrame.new(0.85, 4.84, 0.35), Color3.fromRGB(255, 245, 220), Enum.Material.Fabric)
 end
 
+local function updateWalkSpeed(player: Player)
+	local state = playerStates[player]
+	local char = player.Character
+	local humanoid = if char then char:FindFirstChildOfClass("Humanoid") else nil
+	if not state or not humanoid then
+		return
+	end
+	local totals = getRelicTotals(state)
+	local baseSpeed = getUpgradeValue(state, "WalkSpeed") * (1 + totals.walkSpeedPct)
+	local maxCarry = math.max(1, getEffectiveMaxCarry(state))
+	local fillRatio = math.clamp(state.carriedGrains / maxCarry, 0, 1)
+	local weightPenalty = if fillRatio >= 1 then 0.42 else fillRatio * 0.30
+	humanoid.WalkSpeed = math.max(7, baseSpeed * (1 - weightPenalty))
+end
+
 local function updateRelicCharmsVisual(player: Player)
 	local state = playerStates[player]
 	local char = player.Character
@@ -319,11 +344,7 @@ local function updateRelicCharmsVisual(player: Player)
 	if existing then
 		existing:Destroy()
 	end
-	local humanoid = char:FindFirstChildOfClass("Humanoid")
-	local totals = getRelicTotals(state)
-	if humanoid then
-		humanoid.WalkSpeed = 16 * (1 + totals.walkSpeedPct)
-	end
+	updateWalkSpeed(player)
 	if #state.equippedRelics == 0 then
 		return
 	end
@@ -371,8 +392,8 @@ local function updateEquippedTool(player: Player)
 		existing:Destroy()
 	end
 
-	local lvl = state.upgrades.GrainsPerScoop or 1
-	if lvl <= 1 then
+	local toolId = state.equippedToolId
+	if toolId == "bare_hands" then
 		return
 	end
 
@@ -402,38 +423,32 @@ local function updateEquippedTool(player: Player)
 		return p
 	end
 
-	if lvl == 2 then
-		-- Sandbox Shovel
+	if toolId == "teaspoon" then
+		addWeldedPart(Vector3.new(0.1, 0.1, 0.75), CFrame.new(0, -0.2, -0.35), Color3.fromRGB(205, 212, 222), Enum.Material.Metal)
+		addWeldedPart(Vector3.new(0.26, 0.08, 0.32), CFrame.new(0, -0.2, -0.82), Color3.fromRGB(220, 226, 236), Enum.Material.Metal)
+	elseif toolId == "tablespoon" then
+		addWeldedPart(Vector3.new(0.13, 0.13, 1.05), CFrame.new(0, -0.2, -0.45), Color3.fromRGB(190, 198, 210), Enum.Material.Metal)
+		addWeldedPart(Vector3.new(0.42, 0.1, 0.52), CFrame.new(0, -0.2, -1.1), Color3.fromRGB(215, 222, 232), Enum.Material.Metal)
+	elseif toolId == "sandbox_shovel" then
 		addWeldedPart(Vector3.new(0.18, 0.18, 1.4), CFrame.new(0, -0.2, -0.55), Color3.fromRGB(235, 92, 72), Enum.Material.Plastic)
 		addWeldedPart(Vector3.new(0.55, 0.12, 0.65), CFrame.new(0, -0.2, -1.35), Color3.fromRGB(245, 204, 68), Enum.Material.Plastic)
-	elseif lvl == 3 then
-		-- Metal Scoop
+	elseif toolId == "metal_scoop" then
 		addWeldedPart(Vector3.new(0.18, 0.18, 1.5), CFrame.new(0, -0.2, -0.6), Color3.fromRGB(190, 196, 204), Enum.Material.Metal)
 		addWeldedPart(Vector3.new(0.65, 0.14, 0.75), CFrame.new(0, -0.2, -1.45), Color3.fromRGB(210, 216, 224), Enum.Material.Metal)
-	elseif lvl == 4 then
-		-- Garden Trowel
+	elseif toolId == "garden_trowel" then
 		addWeldedPart(Vector3.new(0.22, 0.22, 0.9), CFrame.new(0, -0.2, -0.4), Color3.fromRGB(132, 86, 48), Enum.Material.Wood)
 		addWeldedPart(Vector3.new(0.75, 0.12, 1.0), CFrame.new(0, -0.2, -1.2), Color3.fromRGB(175, 182, 190), Enum.Material.Metal)
-	elseif lvl == 5 then
-		-- Desert Shovel
+	elseif toolId == "desert_shovel" then
 		addWeldedPart(Vector3.new(0.22, 0.22, 2.8), CFrame.new(0, -0.2, -1.1), Color3.fromRGB(142, 92, 52), Enum.Material.Wood)
 		addWeldedPart(Vector3.new(1.1, 0.14, 1.2), CFrame.new(0, -0.2, -2.7), Color3.fromRGB(224, 178, 72), Enum.Material.Metal)
-	elseif lvl == 6 then
-		-- Wide Sand Pusher
+	elseif toolId == "sand_pusher" then
 		addWeldedPart(Vector3.new(0.24, 0.24, 3.0), CFrame.new(0, -0.2, -1.2), Color3.fromRGB(64, 68, 76), Enum.Material.Metal)
 		addWeldedPart(Vector3.new(2.2, 0.45, 0.35), CFrame.new(0, -0.2, -2.85), Color3.fromRGB(245, 168, 56), Enum.Material.Metal)
-	elseif lvl == 7 then
-		-- Handheld Mini-Vac
+	elseif toolId == "mini_vac" then
 		addWeldedPart(Vector3.new(0.55, 0.55, 1.5), CFrame.new(0, -0.15, -0.8), Color3.fromRGB(58, 152, 235), Enum.Material.Plastic)
 		addWeldedPart(Vector3.new(0.32, 0.32, 1.2), CFrame.new(0, -0.15, -1.9), Color3.fromRGB(82, 86, 94), Enum.Material.Metal)
 		addWeldedPart(Vector3.new(0.65, 0.65, 0.25), CFrame.new(0, -0.15, -2.55), Color3.fromRGB(92, 232, 255), Enum.Material.Neon)
-	elseif lvl == 8 then
-		-- Backpack Turbo Vac
-		addWeldedPart(Vector3.new(0.7, 0.7, 2.0), CFrame.new(0, -0.1, -0.95), Color3.fromRGB(48, 128, 225), Enum.Material.Metal)
-		addWeldedPart(Vector3.new(0.45, 0.45, 1.7), CFrame.new(0, -0.1, -2.45), Color3.fromRGB(72, 76, 84), Enum.Material.Metal)
-		addWeldedPart(Vector3.new(0.95, 0.95, 0.35), CFrame.new(0, -0.1, -3.35), Color3.fromRGB(92, 232, 255), Enum.Material.Neon)
 	else
-		-- Industrial Dune Vacuum
 		addWeldedPart(Vector3.new(0.95, 0.95, 2.4), CFrame.new(0, -0.1, -1.1), Color3.fromRGB(245, 178, 48), Enum.Material.Metal)
 		addWeldedPart(Vector3.new(0.58, 0.58, 2.0), CFrame.new(0, -0.1, -2.9), Color3.fromRGB(54, 58, 66), Enum.Material.Metal)
 		addWeldedPart(Vector3.new(1.35, 1.35, 0.42), CFrame.new(0, -0.1, -4.0), Color3.fromRGB(115, 245, 255), Enum.Material.Neon)
@@ -548,7 +563,11 @@ local function pushPlayerStats(player: Player)
 		maxRelicSlots = getMaxRelicSlots(state),
 		effectiveMaxCarry = getEffectiveMaxCarry(state),
 		effectiveScoopPower = getEffectiveScoopPower(state),
-		toolName = getUpgradeLabel(state, "GrainsPerScoop"),
+		effectiveCooldown = getEffectiveCooldown(state),
+		glassSellBonus = getUpgradeValue(state, "GlassSellBonus"),
+		equippedToolId = state.equippedToolId,
+		toolLevels = state.toolLevels,
+		toolName = UpgradeConfig.GetToolById(state.equippedToolId).name,
 		containerName = getUpgradeLabel(state, "MaxCarry"),
 		heat = state.heat,
 		waterSips = state.waterSips,
@@ -758,7 +777,8 @@ local function buildShopStand(basecampFolder: Folder, standPos: Vector3)
 				totalValue += panel.value
 			end
 			local mult = SaharaService.GetCoinMultiplier(player)
-			state.coins += math.max(1, math.round(totalValue * mult))
+			local sellBonus = getUpgradeValue(state, "GlassSellBonus")
+			state.coins += math.max(1, math.round(totalValue * mult * sellBonus))
 			table.clear(state.carriedPanels)
 			pushPlayerStats(player)
 		end
@@ -975,6 +995,7 @@ local function buildShopStand(basecampFolder: Folder, standPos: Vector3)
 				tierId = tier.id,
 			})
 			updateCarryContainerVisual(player)
+			updateWalkSpeed(player)
 			pushPlayerStats(player)
 		end
 	end)
@@ -1275,6 +1296,20 @@ function SaharaService.ApplySavedData(player: Player, data: { [string]: any })
 			end
 		end
 	end
+	if typeof(data.equippedToolId) == "string" then
+		state.equippedToolId = UpgradeConfig.GetToolById(data.equippedToolId).id
+	end
+	if typeof(data.toolLevels) == "table" then
+		for k, v in pairs(data.toolLevels) do
+			if typeof(v) == "number" then
+				state.toolLevels[k] = math.clamp(v, 1, UpgradeConfig.MAX_TOOL_LEVEL)
+			end
+		end
+	end
+	state.toolLevels.bare_hands = math.max(1, state.toolLevels.bare_hands or 1)
+	if (state.toolLevels[state.equippedToolId] or 0) < 1 then
+		state.equippedToolId = "bare_hands"
+	end
 	if typeof(data.discoveredRelics) == "table" then
 		state.discoveredRelics = data.discoveredRelics
 	end
@@ -1286,6 +1321,7 @@ function SaharaService.ApplySavedData(player: Player, data: { [string]: any })
 	updateEquippedTool(player)
 	updateCarryContainerVisual(player)
 	updateRelicCharmsVisual(player)
+	updateWalkSpeed(player)
 	pushPlayerStats(player)
 end
 
@@ -1299,6 +1335,8 @@ function SaharaService.ExportPlayerData(player: Player): { [string]: any }?
 		totalGrains = state.totalGrains,
 		prestige = state.prestige,
 		upgrades = state.upgrades,
+		equippedToolId = state.equippedToolId,
+		toolLevels = state.toolLevels,
 		discoveredRelics = state.discoveredRelics,
 		equippedRelics = state.equippedRelics,
 		coinRelicSlots = state.coinRelicSlots,
@@ -1410,6 +1448,7 @@ function SaharaService.Init()
 			updateCarryContainerVisual(player)
 			updateUmbrellaVisual(player)
 			updateRelicCharmsVisual(player)
+			updateWalkSpeed(player)
 			local st = playerStates[player]
 			if st and st.inSahara then
 				char:PivotTo(CFrame.new(computedSpawnPos))
@@ -1438,14 +1477,17 @@ function SaharaService.Init()
 				inShade = true,
 				hasUmbrella = false,
 				nextPanelId = 1,
+				equippedToolId = "bare_hands",
+				toolLevels = { bare_hands = 1 },
 				upgrades = {
-					GrainsPerScoop = 1,
 					MaxCarry = 1,
+					WalkSpeed = 1,
+					ScoopCooldown = 1,
+					GlassValue = 1,
+					GlassSellBonus = 1,
 					FurnaceSpeed = 1,
 					FurnaceTier = 1,
-					GlassValue = 1,
 					ScoopRadius = 1,
-					ScoopCooldown = 1,
 					WaterCanteen = 1,
 				},
 			}
@@ -1500,7 +1542,7 @@ function SaharaService.Init()
 			return
 		end
 
-		local cooldown = getUpgradeValue(state, "ScoopCooldown")
+		local cooldown = getEffectiveCooldown(state)
 		local now = os.clock()
 		if now - state.lastScoop < (cooldown - 0.03) then
 			return
@@ -1577,6 +1619,7 @@ function SaharaService.Init()
 				state.coins += math.max(1, math.round(3 * SaharaService.GetCoinMultiplier(player)))
 			end
 			updateCarryContainerVisual(player)
+			updateWalkSpeed(player)
 			pushPlayerStats(player)
 			pushSaharaProgress(nil)
 
@@ -1614,11 +1657,57 @@ function SaharaService.Init()
 
 		state.coins -= nextEntry.cost
 		state.upgrades[key] = currentLevel + 1
-		if key == "GrainsPerScoop" then
-			updateEquippedTool(player)
-		elseif key == "MaxCarry" then
-			updateCarryContainerVisual(player)
+		if key == "MaxCarry" or key == "WalkSpeed" then
+			if key == "MaxCarry" then
+				updateCarryContainerVisual(player)
+			end
+			updateWalkSpeed(player)
 		end
+		pushPlayerStats(player)
+	end)
+
+	remotes.BuyOrUpgradeTool.OnServerEvent:Connect(function(player: Player, toolId: any)
+		if typeof(toolId) ~= "string" then
+			return
+		end
+		local state = playerStates[player]
+		if not state or not state.inSahara then
+			return
+		end
+		local def = UpgradeConfig.GetToolById(toolId)
+		if def.id ~= toolId then
+			return
+		end
+		local curLvl = state.toolLevels[toolId] or 0
+		if curLvl >= UpgradeConfig.MAX_TOOL_LEVEL then
+			return
+		end
+		local cost = UpgradeConfig.GetToolUpgradeCost(toolId, curLvl)
+		if not cost or state.coins < cost then
+			return
+		end
+		state.coins -= cost
+		state.toolLevels[toolId] = curLvl + 1
+		if curLvl == 0 then
+			state.equippedToolId = toolId
+			updateEquippedTool(player)
+		end
+		pushPlayerStats(player)
+	end)
+
+	remotes.EquipTool.OnServerEvent:Connect(function(player: Player, toolId: any)
+		if typeof(toolId) ~= "string" then
+			return
+		end
+		local state = playerStates[player]
+		if not state or not state.inSahara then
+			return
+		end
+		if (state.toolLevels[toolId] or 0) < 1 then
+			return
+		end
+		state.equippedToolId = toolId
+		updateEquippedTool(player)
 		pushPlayerStats(player)
 	end)
 
@@ -1640,10 +1729,13 @@ function SaharaService.Init()
 		for key, _ in pairs(state.upgrades) do
 			state.upgrades[key] = 1
 		end
+		state.equippedToolId = "bare_hands"
+		state.toolLevels = { bare_hands = 1 }
 		state.prestige += 1
 		updatePrestigeBadge(player)
 		updateEquippedTool(player)
 		updateCarryContainerVisual(player)
+		updateWalkSpeed(player)
 		pushPlayerStats(player)
 		remotes.SandstormVFX:FireClient(player)
 		remotes.NotifyToast:FireClient(player, string.format("SANDSTORM PRESTIGE [P%d]! Permanent %.1fx Cash!", state.prestige, SaharaService.GetCoinMultiplier(player)))
@@ -1779,6 +1871,7 @@ function SaharaService.Init()
 							remotes.NotifyToast:FireClient(player, string.format("Auto-deposited %d sand into the Furnace!", totalSand))
 						end
 						updateCarryContainerVisual(player)
+						updateWalkSpeed(player)
 						pushPlayerStats(player)
 					end
 				end
@@ -1808,6 +1901,7 @@ function SaharaService.Init()
 						if state.heat >= 100 then
 							state.heat = 0
 							state.carriedGrains = 0
+							updateWalkSpeed(player)
 							humanoid.Health = 0
 							remotes.NotifyToast:FireClient(player, "HEATSTROKE! You collapsed in the sun and dropped your sand!")
 						end
