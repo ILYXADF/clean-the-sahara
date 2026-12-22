@@ -17,8 +17,6 @@ type TileData = {
 	id: number,
 	gx: number,
 	gz: number,
-	part: Part,
-	cap: Part?,
 	hp: number,
 	maxHp: number,
 	origHeight: number,
@@ -26,6 +24,7 @@ type TileData = {
 	pos: Vector3,
 	protected: boolean,
 	golden: boolean,
+	sparklePart: Part?,
 }
 
 export type GlassPanel = {
@@ -91,10 +90,14 @@ local computedDepositPos = SaharaConfig.SHOP_STAND_POS + Vector3.new(-16.5, 0, -
 local DEPOSIT_ZONE_RADIUS = 8.5
 local gridOriginX = 0
 local gridOriginZ = 0
+local worldMinX = 0
+local worldMinZ = 0
 local nextTileId = 1
 local shadeZones: { { minX: number, maxX: number, minZ: number, maxZ: number } } = {}
 
-local MAX_SLOPE_DIFF = 2.4
+local VOXEL_SIZE = 4
+local Y_VOXELS = 8
+local MAX_SLOPE_DIFF = 1.6
 local physicsQueue: { { gx: number, gz: number } } = {}
 local physicsQueued: { [string]: boolean } = {}
 local lastSlideVfxTime = 0
@@ -594,64 +597,63 @@ local function pushSaharaProgress(targetPlayer: Player?)
 end
 
 local function computeRawDuneHeight(gx: number, gz: number): number
-	local nx = gx * 0.085
-	local nz = gz * 0.085
+	local nx = gx * 0.0425
+	local nz = gz * 0.0425
 	local n1 = math.noise(nx, nz, 1.7) -- roughly -0.5 .. 0.5
 	local n2 = math.noise(nx * 2.0, nz * 2.0, 4.3) * 0.3
-	local ridge = math.sin(gx * 0.16 + gz * 0.11) * 0.22
+	local ridge = math.sin(gx * 0.08 + gz * 0.055) * 0.22
 	local normalized = math.clamp((n1 + n2 + ridge + 0.55) / 1.1, 0, 1)
 	return SaharaConfig.MIN_DUNE_HEIGHT
 		+ normalized * (SaharaConfig.MAX_DUNE_HEIGHT - SaharaConfig.MIN_DUNE_HEIGHT)
 end
 
-local function getCellHeight(gx: number, gz: number): number
-	local col = gridTiles[gx]
-	if not col then
-		return 0
-	end
-	local tile = col[gz]
-	if not tile or tile.hp <= 0 then
-		return 0
-	end
-	return tile.height
-end
-
-local function updateSmoothCap(gx: number, gz: number)
-	local col = gridTiles[gx]
-	local tile = if col then col[gz] else nil
-	if not tile or tile.hp <= 0 then
-		return
-	end
-	local cap = tile.cap
-	if not cap then
+local function syncTerrainRegion(minGx: number, maxGx: number, minGz: number, maxGz: number)
+	local cMinGx = math.clamp(minGx, 0, SaharaConfig.GRID_X - 1)
+	local cMaxGx = math.clamp(maxGx, 0, SaharaConfig.GRID_X - 1)
+	local cMinGz = math.clamp(minGz, 0, SaharaConfig.GRID_Z - 1)
+	local cMaxGz = math.clamp(maxGz, 0, SaharaConfig.GRID_Z - 1)
+	if cMinGx > cMaxGx or cMinGz > cMaxGz then
 		return
 	end
 
-	local hL = if gx > 0 then getCellHeight(gx - 1, gz) else tile.height
-	local hR = if gx < SaharaConfig.GRID_X - 1 then getCellHeight(gx + 1, gz) else tile.height
-	local hU = if gz > 0 then getCellHeight(gx, gz - 1) else tile.height
-	local hD = if gz < SaharaConfig.GRID_Z - 1 then getCellHeight(gx, gz + 1) else tile.height
+	local sizeX = cMaxGx - cMinGx + 1
+	local sizeZ = cMaxGz - cMinGz + 1
 
-	local normal = Vector3.new(
-		-(hR - hL) / (2 * SaharaConfig.TILE_SIZE),
-		1,
-		-(hD - hU) / (2 * SaharaConfig.TILE_SIZE)
-	).Unit
+	local materials = table.create(sizeX)
+	local occupancies = table.create(sizeX)
+	for ix = 1, sizeX do
+		local gx = cMinGx + ix - 1
+		local col = gridTiles[gx]
+		local matY = table.create(Y_VOXELS)
+		local occY = table.create(Y_VOXELS)
+		for vy = 1, Y_VOXELS do
+			matY[vy] = table.create(sizeZ)
+			occY[vy] = table.create(sizeZ)
+		end
+		for iz = 1, sizeZ do
+			local gz = cMinGz + iz - 1
+			local tile = if col then col[gz] else nil
+			local h = if tile and tile.hp > 0 then tile.height else 0
+			local mat = if tile and tile.protected then Enum.Material.Sandstone else Enum.Material.Sand
+			for vy = 1, Y_VOXELS do
+				local yBot = (vy - 1) * VOXEL_SIZE
+				local occ = math.clamp((h - yBot) / VOXEL_SIZE, 0, 1)
+				if occ > 0.01 then
+					matY[vy][iz] = mat
+					occY[vy][iz] = occ
+				else
+					matY[vy][iz] = Enum.Material.Air
+					occY[vy][iz] = 0
+				end
+			end
+		end
+		materials[ix] = matY
+		occupancies[ix] = occY
+	end
 
-	local right = Vector3.new(1, 0, 0)
-	local back = right:Cross(normal).Unit
-	local orthoRight = normal:Cross(back).Unit
-	local topPos = Vector3.new(tile.pos.X, tile.height - 0.55, tile.pos.Z)
-	cap.CFrame = CFrame.fromMatrix(topPos, orthoRight, normal, back)
-	cap.Color = tile.part.Color
-end
-
-local function refreshCapsAround(gx: number, gz: number)
-	updateSmoothCap(gx, gz)
-	updateSmoothCap(gx - 1, gz)
-	updateSmoothCap(gx + 1, gz)
-	updateSmoothCap(gx, gz - 1)
-	updateSmoothCap(gx, gz + 1)
+	local rMin = Vector3.new(worldMinX + cMinGx * VOXEL_SIZE, 0, worldMinZ + cMinGz * VOXEL_SIZE)
+	local rMax = Vector3.new(worldMinX + (cMaxGx + 1) * VOXEL_SIZE, Y_VOXELS * VOXEL_SIZE, worldMinZ + (cMaxGz + 1) * VOXEL_SIZE)
+	Workspace.Terrain:WriteVoxels(Region3.new(rMin, rMax), VOXEL_SIZE, materials, occupancies)
 end
 
 local function buildStallFrame(parent: Folder, name: string, pos: Vector3, stripeA: Color3, stripeB: Color3, signText: string, signColor: Color3): Part
@@ -1120,71 +1122,43 @@ end
 local function createSandTile(gx: number, gz: number, wx: number, wz: number, height: number, isProtected: boolean, hpOverride: number?): TileData
 	local dunesFolder = dunesFolderRef :: Folder
 	local hp = hpOverride or math.max(1, math.round(height * SaharaConfig.GRAINS_PER_STUD))
-	local heightRatio = math.clamp(
-		(height - SaharaConfig.MIN_DUNE_HEIGHT)
-			/ (SaharaConfig.MAX_DUNE_HEIGHT - SaharaConfig.MIN_DUNE_HEIGHT),
-		0,
-		1
-	)
-	local isGolden = (not isProtected) and (math.random() < 0.04)
-	local sandColor = if isProtected
-		then Color3.fromRGB(214, 178, 114)
-		elseif isGolden then Color3.fromRGB(255, 212, 68)
-		else Color3.fromRGB(
-			math.round(224 + heightRatio * 24),
-			math.round(186 + heightRatio * 26),
-			math.round(104 + heightRatio * 22)
-		)
+	local isGolden = (not isProtected) and (math.random() < 0.015)
 
 	local pos = Vector3.new(wx, height * 0.5, wz)
 	local id = nextTileId
 	nextTileId += 1
 
-	local part = makePart({
-		name = "SandTile_" .. tostring(id),
-		size = Vector3.new(SaharaConfig.TILE_SIZE, height, SaharaConfig.TILE_SIZE),
-		position = pos,
-		color = sandColor,
-		material = Enum.Material.Sand,
-		parent = dunesFolder,
-	})
-	part:SetAttribute("TileId", id)
-	part:SetAttribute("HP", hp)
-	part:SetAttribute("MaxHP", hp)
-	part:SetAttribute("OrigHeight", height)
-	part:SetAttribute("Protected", isProtected)
-	part:SetAttribute("Golden", isGolden)
-
+	local sparklePart: Part? = nil
 	if isGolden then
+		local sp = makePart({
+			name = "GoldenVein_" .. tostring(id),
+			size = Vector3.new(1, 1, 1),
+			position = Vector3.new(wx, height + 0.3, wz),
+			color = Color3.fromRGB(255, 212, 68),
+			material = Enum.Material.Neon,
+			canCollide = false,
+			parent = dunesFolder,
+		})
+		sp.Transparency = 1
+		sp.CanQuery = false
 		local sparkle = Instance.new("ParticleEmitter")
 		sparkle.Color = ColorSequence.new(Color3.fromRGB(255, 236, 120))
 		sparkle.Size = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.35),
+			NumberSequenceKeypoint.new(0, 0.38),
 			NumberSequenceKeypoint.new(1, 0),
 		})
 		sparkle.Lifetime = NumberRange.new(0.6, 1.2)
 		sparkle.Rate = 6
 		sparkle.Speed = NumberRange.new(1, 3)
 		sparkle.EmissionDirection = Enum.NormalId.Top
-		sparkle.Parent = part
+		sparkle.Parent = sp
+		sparklePart = sp
 	end
-
-	local cap = makePart({
-		name = "Cap",
-		size = Vector3.new(SaharaConfig.TILE_SIZE * 1.18, 1.4, SaharaConfig.TILE_SIZE * 1.18),
-		position = Vector3.new(wx, height - 0.55, wz),
-		color = sandColor,
-		material = Enum.Material.Sand,
-		parent = part,
-	})
-	cap.CanQuery = false
 
 	local tileData: TileData = {
 		id = id,
 		gx = gx,
 		gz = gz,
-		part = part,
-		cap = cap,
 		hp = hp,
 		maxHp = hp,
 		origHeight = height,
@@ -1192,6 +1166,7 @@ local function createSandTile(gx: number, gz: number, wx: number, wz: number, he
 		pos = pos,
 		protected = isProtected,
 		golden = isGolden,
+		sparklePart = sparklePart,
 	}
 	tilesById[id] = tileData
 	gridTiles[gx][gz] = tileData
@@ -1199,6 +1174,7 @@ local function createSandTile(gx: number, gz: number, wx: number, wz: number, he
 end
 
 local function buildSaharaWorld()
+	Workspace.Terrain:Clear()
 	local existingMap = Workspace:FindFirstChild("SaharaMap")
 	if existingMap then
 		existingMap:Destroy()
@@ -1254,8 +1230,10 @@ local function buildSaharaWorld()
 	clearedWorldGrains = 0
 	nextTileId = 1
 
-	local startX = center.X - spanX * 0.5 + SaharaConfig.TILE_SIZE * 0.5
-	local startZ = center.Z - spanZ * 0.5 + SaharaConfig.TILE_SIZE * 0.5
+	worldMinX = center.X - spanX * 0.5
+	worldMinZ = center.Z - spanZ * 0.5
+	local startX = worldMinX + SaharaConfig.TILE_SIZE * 0.5
+	local startZ = worldMinZ + SaharaConfig.TILE_SIZE * 0.5
 	gridOriginX = startX
 	gridOriginZ = startZ
 
@@ -1298,9 +1276,9 @@ local function buildSaharaWorld()
 		end
 	end
 
-	for gx = 0, SaharaConfig.GRID_X - 1 do
-		for gz = 0, SaharaConfig.GRID_Z - 1 do
-			updateSmoothCap(gx, gz)
+	for cx = 0, SaharaConfig.GRID_X - 1, 21 do
+		for cz = 0, SaharaConfig.GRID_Z - 1, 21 do
+			syncTerrainRegion(cx, cx + 20, cz, cz + 20)
 		end
 	end
 
@@ -1324,16 +1302,18 @@ local function applyDamageToTile(tile: TileData, damage: number): number
 			gridTiles[tile.gx][tile.gz] = nil
 		end
 		tile.height = 0
-		tile.part:Destroy()
+		if tile.sparklePart then
+			tile.sparklePart:Destroy()
+			tile.sparklePart = nil
+		end
 	else
 		local ratio = tile.hp / tile.maxHp
-		local newHeight = math.max(0.35, tile.origHeight * ratio)
+		local newHeight = math.max(0.25, tile.origHeight * ratio)
 		tile.height = newHeight
-		tile.part.Size = Vector3.new(SaharaConfig.TILE_SIZE, newHeight, SaharaConfig.TILE_SIZE)
-		tile.part.Position = Vector3.new(tile.pos.X, newHeight * 0.5, tile.pos.Z)
-		tile.part:SetAttribute("HP", tile.hp)
+		if tile.sparklePart then
+			tile.sparklePart.Position = Vector3.new(tile.pos.X, newHeight + 0.3, tile.pos.Z)
+		end
 	end
-	refreshCapsAround(tile.gx, tile.gz)
 	enqueuePhysicsAround(tile.gx, tile.gz)
 	if relicServiceRef then
 		relicServiceRef.OnTileHeightChanged(tile.gx, tile.gz, tile.height)
@@ -1485,7 +1465,9 @@ end
 function SaharaService.Init()
 	remotes = Remotes.Get()
 
-	-- Warm Sahara desert lighting
+	-- Warm Sahara desert lighting & smooth sand colors
+	Workspace.Terrain:SetMaterialColor(Enum.Material.Sand, Color3.fromRGB(234, 198, 124))
+	Workspace.Terrain:SetMaterialColor(Enum.Material.Sandstone, Color3.fromRGB(196, 162, 108))
 	Lighting.ClockTime = 14.5
 	Lighting.Ambient = Color3.fromRGB(145, 128, 102)
 	Lighting.OutdoorAmbient = Color3.fromRGB(168, 146, 114)
@@ -1594,8 +1576,8 @@ function SaharaService.Init()
 		task.defer(recomputeAllFriends)
 	end)
 
-	remotes.ScoopSand.OnServerEvent:Connect(function(player: Player, tileId: any)
-		if typeof(tileId) ~= "number" then
+	remotes.ScoopSand.OnServerEvent:Connect(function(player: Player, hitPos: any)
+		if typeof(hitPos) ~= "Vector3" then
 			return
 		end
 		local state = playerStates[player]
@@ -1616,28 +1598,35 @@ function SaharaService.Init()
 			return
 		end
 
-		local target = tilesById[tileId]
-		if not target or target.protected or target.hp <= 0 then
-			return
-		end
-
 		local radius = getUpgradeValue(state, "ScoopRadius")
-		local dx = target.pos.X - hrp.Position.X
-		local dz = target.pos.Z - hrp.Position.Z
+		local dx = hitPos.X - hrp.Position.X
+		local dz = hitPos.Z - hrp.Position.Z
 		local distXZ = math.sqrt(dx * dx + dz * dz)
-		if distXZ > (SaharaConfig.PLAYER_REACH_STUDS + radius) then
+		if distXZ > (SaharaConfig.PLAYER_REACH_STUDS + radius + 5) then
 			return
 		end
 
-		if distXZ > SaharaConfig.TILE_SIZE * 0.9 then
-			local look = hrp.CFrame.LookVector
-			local lookXZ = Vector3.new(look.X, 0, look.Z)
-			local toTileXZ = Vector3.new(dx, 0, dz)
-			if lookXZ.Magnitude > 0.01 and toTileXZ.Magnitude > 0.01 then
-				if lookXZ.Unit:Dot(toTileXZ.Unit) < 0.15 then
-					return
+		local vx = math.clamp(math.floor((hitPos.X - worldMinX) / VOXEL_SIZE), 0, SaharaConfig.GRID_X - 1)
+		local vz = math.clamp(math.floor((hitPos.Z - worldMinZ) / VOXEL_SIZE), 0, SaharaConfig.GRID_Z - 1)
+		local target = if gridTiles[vx] then gridTiles[vx][vz] else nil
+		if not target or target.protected or target.hp <= 0 then
+			local bestDist = math.huge
+			for ox = -1, 1 do
+				for oz = -1, 1 do
+					local col = gridTiles[vx + ox]
+					local cand = if col then col[vz + oz] else nil
+					if cand and not cand.protected and cand.hp > 0 then
+						local d = (cand.pos.X - hitPos.X) ^ 2 + (cand.pos.Z - hitPos.Z) ^ 2
+						if d < bestDist then
+							bestDist = d
+							target = cand
+						end
+					end
 				end
 			end
+		end
+		if not target or target.protected or target.hp <= 0 then
+			return
 		end
 
 		local maxCarry = getEffectiveMaxCarry(state)
@@ -1649,6 +1638,8 @@ function SaharaService.Init()
 		state.lastScoop = now
 		local power = getEffectiveScoopPower(state)
 		local totalTaken = applyDamageToTile(target, math.min(power, remainingSpace))
+		local minGx, maxGx = target.gx, target.gx
+		local minGz, maxGz = target.gz, target.gz
 
 		if radius > 0 and totalTaken < remainingSpace then
 			local targetX = target.pos.X
@@ -1656,7 +1647,7 @@ function SaharaService.Init()
 			local rSq = radius * radius
 			local neighbors: { TileData } = {}
 			for _, other in pairs(tilesById) do
-				if other.id ~= target.id and other.hp > 0 then
+				if other.id ~= target.id and other.hp > 0 and not other.protected then
 					local ox = other.pos.X - targetX
 					local oz = other.pos.Z - targetZ
 					if (ox * ox + oz * oz) <= rSq then
@@ -1669,11 +1660,19 @@ function SaharaService.Init()
 				if left <= 0 then
 					break
 				end
-				totalTaken += applyDamageToTile(other, math.min(power, left))
+				local taken = applyDamageToTile(other, math.min(power, left))
+				if taken > 0 then
+					totalTaken += taken
+					if other.gx < minGx then minGx = other.gx end
+					if other.gx > maxGx then maxGx = other.gx end
+					if other.gz < minGz then minGz = other.gz end
+					if other.gz > maxGz then maxGz = other.gz end
+				end
 			end
 		end
 
 		if totalTaken > 0 then
+			syncTerrainRegion(minGx - 1, maxGx + 1, minGz - 1, maxGz + 1)
 			state.carriedGrains += totalTaken
 			state.totalGrains += totalTaken
 			if target.golden then
@@ -2036,6 +2035,9 @@ function SaharaService.Init()
 		while true do
 			task.wait(0.12)
 			local processed = 0
+			local dirty = false
+			local minGx, maxGx = SaharaConfig.GRID_X - 1, 0
+			local minGz, maxGz = SaharaConfig.GRID_Z - 1, 0
 			while #physicsQueue > 0 and processed < 24 do
 				local cell = table.remove(physicsQueue, 1) :: { gx: number, gz: number }
 				physicsQueued[tostring(cell.gx) .. ":" .. tostring(cell.gz)] = nil
@@ -2081,16 +2083,18 @@ function SaharaService.Init()
 								gridTiles[bestNeighbor.gx][bestNeighbor.gz] = nil
 							end
 							bestNeighbor.height = 0
-							bestNeighbor.part:Destroy()
+							if bestNeighbor.sparklePart then
+								bestNeighbor.sparklePart:Destroy()
+								bestNeighbor.sparklePart = nil
+							end
 						else
-							local nH = math.max(0.35, bestNeighbor.hp / SaharaConfig.GRAINS_PER_STUD)
+							local nH = math.max(0.25, bestNeighbor.hp / SaharaConfig.GRAINS_PER_STUD)
 							bestNeighbor.height = nH
 							bestNeighbor.origHeight = nH
-							bestNeighbor.part.Size = Vector3.new(SaharaConfig.TILE_SIZE, nH, SaharaConfig.TILE_SIZE)
-							bestNeighbor.part.Position = Vector3.new(bestNeighbor.pos.X, nH * 0.5, bestNeighbor.pos.Z)
-							bestNeighbor.part:SetAttribute("HP", bestNeighbor.hp)
-							bestNeighbor.part:SetAttribute("MaxHP", math.max(bestNeighbor.maxHp, bestNeighbor.hp))
-							bestNeighbor.part:SetAttribute("OrigHeight", nH)
+							bestNeighbor.maxHp = math.max(bestNeighbor.maxHp, bestNeighbor.hp)
+							if bestNeighbor.sparklePart then
+								bestNeighbor.sparklePart.Position = Vector3.new(bestNeighbor.pos.X, nH + 0.3, bestNeighbor.pos.Z)
+							end
 						end
 
 						-- Add grains into lower cell (re-spawn if previously dug to 0)
@@ -2098,22 +2102,24 @@ function SaharaService.Init()
 						local wz = gridOriginZ + cell.gz * SaharaConfig.TILE_SIZE
 						if lowTile and lowTile.hp > 0 then
 							lowTile.hp += transferGrains
-							local lH = math.max(0.35, lowTile.hp / SaharaConfig.GRAINS_PER_STUD)
+							local lH = math.max(0.25, lowTile.hp / SaharaConfig.GRAINS_PER_STUD)
 							lowTile.height = lH
 							lowTile.origHeight = lH
 							lowTile.maxHp = math.max(lowTile.maxHp, lowTile.hp)
-							lowTile.part.Size = Vector3.new(SaharaConfig.TILE_SIZE, lH, SaharaConfig.TILE_SIZE)
-							lowTile.part.Position = Vector3.new(wx, lH * 0.5, wz)
-							lowTile.part:SetAttribute("HP", lowTile.hp)
-							lowTile.part:SetAttribute("MaxHP", lowTile.maxHp)
-							lowTile.part:SetAttribute("OrigHeight", lH)
+							if lowTile.sparklePart then
+								lowTile.sparklePart.Position = Vector3.new(wx, lH + 0.3, wz)
+							end
 						else
-							local lH = math.max(0.35, transferGrains / SaharaConfig.GRAINS_PER_STUD)
+							local lH = math.max(0.25, transferGrains / SaharaConfig.GRAINS_PER_STUD)
 							createSandTile(cell.gx, cell.gz, wx, wz, lH, false, transferGrains)
 						end
 
-						refreshCapsAround(bestNeighbor.gx, bestNeighbor.gz)
-						refreshCapsAround(cell.gx, cell.gz)
+						dirty = true
+						minGx = math.min(minGx, bestNeighbor.gx, cell.gx)
+						maxGx = math.max(maxGx, bestNeighbor.gx, cell.gx)
+						minGz = math.min(minGz, bestNeighbor.gz, cell.gz)
+						maxGz = math.max(maxGz, bestNeighbor.gz, cell.gz)
+
 						enqueuePhysicsAround(bestNeighbor.gx, bestNeighbor.gz)
 						enqueuePhysicsAround(cell.gx, cell.gz)
 
@@ -2124,6 +2130,9 @@ function SaharaService.Init()
 						end
 					end
 				end
+			end
+			if dirty then
+				syncTerrainRegion(minGx - 1, maxGx + 1, minGz - 1, maxGz + 1)
 			end
 		end
 	end)

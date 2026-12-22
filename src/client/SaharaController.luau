@@ -1314,14 +1314,18 @@ function SaharaController.Init()
 	waterBtnCorner.CornerRadius = UDim.new(0, 12)
 	waterBtnCorner.Parent = waterBtn
 
-	-- Front-block highlight SelectionBox
-	local selectionBox = Instance.new("SelectionBox")
-	selectionBox.Name = "FrontSandHighlight"
-	selectionBox.Color3 = Color3.fromRGB(255, 215, 80)
-	selectionBox.LineThickness = 0.08
-	selectionBox.SurfaceTransparency = 0.85
-	selectionBox.SurfaceColor3 = Color3.fromRGB(255, 215, 80)
-	selectionBox.Parent = playerGui
+	-- Smooth Terrain Ground Dig Ring (replaces blocky SelectionBox)
+	local digMarker = Instance.new("Part")
+	digMarker.Name = "FrontSandDigRing"
+	digMarker.Shape = Enum.PartType.Cylinder
+	digMarker.Size = Vector3.new(0.18, 4.4, 4.4)
+	digMarker.Color = Color3.fromRGB(255, 215, 80)
+	digMarker.Material = Enum.Material.Neon
+	digMarker.Transparency = 0.45
+	digMarker.Anchored = true
+	digMarker.CanCollide = false
+	digMarker.CanQuery = false
+	digMarker.Parent = nil
 
 	-- Prestige Panel inside ShopModal
 	local prestigeFrame = Instance.new("Frame")
@@ -1710,90 +1714,109 @@ function SaharaController.Init()
 		end
 	end
 
-	-- Sand HP Bar attachment tracking
-	local currentTargetPart: BasePart? = nil
-	local hpConn: RBXScriptConnection? = nil
-	local destroyConn: RBXScriptConnection? = nil
-
-	local function updateHpBarDisplay(part: BasePart)
-		if part:GetAttribute("Protected") == true then
-			hpText.Text = "Protected (Under Shop)"
-			hpBarFill.Size = UDim2.fromScale(1, 1)
-			hpBarFill.BackgroundColor3 = Color3.fromRGB(160, 150, 130)
-			return
-		end
-		local hp = part:GetAttribute("HP") :: number? or 0
-		local maxHp = part:GetAttribute("MaxHP") :: number? or 1
-		hpText.Text = string.format("Sand: %d / %d grains", math.max(0, hp), math.max(1, maxHp))
-		hpBarFill.Size = UDim2.fromScale(math.clamp(hp / math.max(1, maxHp), 0, 1), 1)
-		hpBarFill.BackgroundColor3 = Color3.fromRGB(255, 200, 74)
-	end
-
-	local function setTargetPart(part: BasePart?)
-		if currentTargetPart == part then
-			return
-		end
-		if hpConn then
-			hpConn:Disconnect()
-			hpConn = nil
-		end
-		if destroyConn then
-			destroyConn:Disconnect()
-			destroyConn = nil
-		end
-		currentTargetPart = part
-		if part and part:GetAttribute("TileId") ~= nil then
-			sandHpBar.Adornee = part
+	-- Smooth Terrain target tracking
+	local function setTargetTerrain(hitPos: Vector3?, mat: Enum.Material?)
+		if hitPos and (mat == Enum.Material.Sand or mat == Enum.Material.Sandstone) then
+			digMarker.CFrame = CFrame.new(hitPos + Vector3.new(0, 0.14, 0)) * CFrame.Angles(0, 0, math.rad(90))
+			if digMarker.Parent ~= Workspace then
+				digMarker.Parent = Workspace
+			end
+			local isProtected = (mat == Enum.Material.Sandstone)
+			digMarker.Color = if isProtected then Color3.fromRGB(160, 150, 130) else Color3.fromRGB(255, 215, 80)
+			sandHpBar.Adornee = digMarker
 			sandHpBar.Enabled = true
-			selectionBox.Adornee = part
-			local isProtected = part:GetAttribute("Protected") == true
+			if isProtected then
+				hpText.Text = "Protected Basecamp"
+				hpBarFill.Size = UDim2.fromScale(1, 1)
+				hpBarFill.BackgroundColor3 = Color3.fromRGB(160, 150, 130)
+			else
+				hpText.Text = string.format("Sahara Sand (%d/scoop)", playerStats.effectiveScoopPower)
+				hpBarFill.Size = UDim2.fromScale(1, 1)
+				hpBarFill.BackgroundColor3 = Color3.fromRGB(255, 200, 74)
+			end
 			scoopBtn.Visible = (not shopModal.Visible) and (not isProtected)
-			updateHpBarDisplay(part)
-			hpConn = part:GetAttributeChangedSignal("HP"):Connect(function()
-				updateHpBarDisplay(part)
-			end)
-			destroyConn = part.Destroying:Connect(function()
-				setTargetPart(nil)
-			end)
 		else
+			digMarker.Parent = nil
 			sandHpBar.Adornee = nil
 			sandHpBar.Enabled = false
-			selectionBox.Adornee = nil
 			scoopBtn.Visible = false
 		end
 	end
 
-	local function spawnSandPuff(part: BasePart)
+	local function spawnFlyingGrains(hitPos: Vector3)
+		-- 1) Fine sand dust burst at impact point
+		local anchor = Instance.new("Part")
+		anchor.Size = Vector3.new(0.5, 0.5, 0.5)
+		anchor.Position = hitPos + Vector3.new(0, 0.25, 0)
+		anchor.Anchored = true
+		anchor.CanCollide = false
+		anchor.CanQuery = false
+		anchor.Transparency = 1
+		anchor.Parent = Workspace
+
 		local puff = Instance.new("ParticleEmitter")
-		puff.Color = ColorSequence.new(part.Color)
+		puff.Color = ColorSequence.new(Color3.fromRGB(238, 202, 124))
 		puff.Size = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.5),
+			NumberSequenceKeypoint.new(0, 0.45),
 			NumberSequenceKeypoint.new(1, 0),
 		})
-		puff.Lifetime = NumberRange.new(0.25, 0.45)
-		puff.Speed = NumberRange.new(6, 12)
-		puff.SpreadAngle = Vector2.new(45, 45)
+		puff.Lifetime = NumberRange.new(0.2, 0.4)
+		puff.Speed = NumberRange.new(5, 11)
+		puff.SpreadAngle = Vector2.new(55, 55)
 		puff.EmissionDirection = Enum.NormalId.Top
 		puff.Enabled = false
-		puff.Parent = part
-		puff:Emit(8)
-		task.delay(0.6, function()
-			if puff.Parent then
-				puff:Destroy()
+		puff.Parent = anchor
+		puff:Emit(10)
+		task.delay(0.55, function()
+			if anchor.Parent then
+				anchor:Destroy()
 			end
 		end)
+
+		-- 2) Micro-grains arcing from the sand surface into the player's tool/hand
+		local char = localPlayer.Character
+		local targetPart = if char then (char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm") or char:FindFirstChild("HumanoidRootPart")) :: BasePart? else nil
+		if not targetPart then
+			return
+		end
+		local grainCount = 12
+		for _ = 1, grainCount do
+			local g = Instance.new("Part")
+			local s = 0.16 + math.random() * 0.12
+			g.Size = Vector3.new(s, s, s)
+			g.Color = Color3.fromRGB(234 + math.random(-10, 12), 198 + math.random(-10, 10), 120 + math.random(-10, 10))
+			g.Material = Enum.Material.Sand
+			g.Anchored = true
+			g.CanCollide = false
+			g.CanQuery = false
+			local startPos = hitPos + Vector3.new((math.random() - 0.5) * 2.2, 0.15, (math.random() - 0.5) * 2.2)
+			g.Position = startPos
+			g.Parent = Workspace
+			task.spawn(function()
+				local steps = 10
+				for step = 1, steps do
+					task.wait(0.024)
+					if not g.Parent or not targetPart.Parent then
+						break
+					end
+					local t = step / steps
+					local arcY = math.sin(t * math.pi) * 2.2
+					local dest = targetPart.Position
+					g.Position = startPos:Lerp(dest, t) + Vector3.new(0, arcY, 0)
+					g.Transparency = t * 0.5
+				end
+				if g.Parent then
+					g:Destroy()
+				end
+			end)
+		end
 	end
 
-	local function findFrontSandBlock(): BasePart?
-		local saharaMap = Workspace:FindFirstChild("SaharaMap")
-		local dunes = if saharaMap then saharaMap:FindFirstChild("Dunes") else nil
-		if not dunes then
-			return nil
-		end
+	local function findFrontSandTarget(): (Vector3?, Enum.Material?)
 		local char = localPlayer.Character
 		local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
 		if not hrp then
-			return nil
+			return nil, nil
 		end
 
 		local look = hrp.CFrame.LookVector
@@ -1806,23 +1829,23 @@ function SaharaController.Init()
 
 		local params = RaycastParams.new()
 		params.FilterType = Enum.RaycastFilterType.Include
-		params.FilterDescendantsInstances = { dunes }
+		params.FilterDescendantsInstances = { Workspace.Terrain }
 
 		-- 1) Forward-and-slightly-down ray from character chest
 		local origin = hrp.Position + Vector3.new(0, 0.5, 0)
-		local dir = forward * SaharaConfig.PLAYER_REACH_STUDS + Vector3.new(0, -3.5, 0)
+		local dir = forward * SaharaConfig.PLAYER_REACH_STUDS + Vector3.new(0, -4.5, 0)
 		local result = Workspace:Raycast(origin, dir, params)
-		if result and result.Instance and result.Instance:IsA("BasePart") and result.Instance:GetAttribute("TileId") ~= nil then
-			return result.Instance
+		if result and (result.Material == Enum.Material.Sand or result.Material == Enum.Material.Sandstone) then
+			return result.Position, result.Material
 		end
 
 		-- 2) Fallback: downward ray right in front of the player
-		local probeOrigin = hrp.Position + forward * 5 + Vector3.new(0, 4, 0)
-		local downResult = Workspace:Raycast(probeOrigin, Vector3.new(0, -14, 0), params)
-		if downResult and downResult.Instance and downResult.Instance:IsA("BasePart") and downResult.Instance:GetAttribute("TileId") ~= nil then
-			return downResult.Instance
+		local probeOrigin = hrp.Position + forward * 5 + Vector3.new(0, 5, 0)
+		local downResult = Workspace:Raycast(probeOrigin, Vector3.new(0, -16, 0), params)
+		if downResult and (downResult.Material == Enum.Material.Sand or downResult.Material == Enum.Material.Sandstone) then
+			return downResult.Position, downResult.Material
 		end
-		return nil
+		return nil, nil
 	end
 
 	-- UI Interactions
@@ -2021,7 +2044,7 @@ function SaharaController.Init()
 			shopModal.Visible = false
 			relicsModal.Visible = false
 			returnBar.Visible = false
-			setTargetPart(nil)
+			setTargetTerrain(nil, nil)
 		else
 			refreshHudUI()
 		end
@@ -2084,8 +2107,8 @@ function SaharaController.Init()
 			end
 		end
 
-		local hitPart = findFrontSandBlock()
-		setTargetPart(hitPart)
+		local hitPos, hitMat = findFrontSandTarget()
+		setTargetTerrain(hitPos, hitMat)
 
 		local now = os.clock()
 		local cooldown = playerStats.effectiveCooldown
@@ -2105,15 +2128,12 @@ function SaharaController.Init()
 			cdHudLabel.Text = string.format("NEXT SCOOP: %.2fs", math.max(0, cooldown - elapsed))
 		end
 
-		if isHolding and hitPart and not shopModal.Visible and hitPart:GetAttribute("Protected") ~= true then
+		if isHolding and hitPos and hitMat == Enum.Material.Sand and not shopModal.Visible then
 			if playerStats.carriedGrains < playerStats.effectiveMaxCarry and now - lastLocalScoop >= cooldown then
-				local tileId = hitPart:GetAttribute("TileId")
-				if typeof(tileId) == "number" then
-					lastLocalScoop = now
-					spawnSandPuff(hitPart)
-					playSfx("rbxassetid://12222200", 0.22, 0.9 + math.random() * 0.25)
-					remotes.ScoopSand:FireServer(tileId)
-				end
+				lastLocalScoop = now
+				spawnFlyingGrains(hitPos)
+				playSfx("rbxassetid://12222200", 0.22, 0.9 + math.random() * 0.25)
+				remotes.ScoopSand:FireServer(hitPos)
 			end
 		end
 	end)
