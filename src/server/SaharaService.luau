@@ -435,11 +435,22 @@ function SaharaService.Init()
 		end
 
 		local radius = getUpgradeValue(state, "ScoopRadius")
-		local dx = hrp.Position.X - target.pos.X
-		local dz = hrp.Position.Z - target.pos.Z
+		local dx = target.pos.X - hrp.Position.X
+		local dz = target.pos.Z - hrp.Position.Z
 		local distXZ = math.sqrt(dx * dx + dz * dz)
 		if distXZ > (SaharaConfig.PLAYER_REACH_STUDS + radius) then
 			return
+		end
+
+		if distXZ > SaharaConfig.TILE_SIZE * 0.9 then
+			local look = hrp.CFrame.LookVector
+			local lookXZ = Vector3.new(look.X, 0, look.Z)
+			local toTileXZ = Vector3.new(dx, 0, dz)
+			if lookXZ.Magnitude > 0.01 and toTileXZ.Magnitude > 0.01 then
+				if lookXZ.Unit:Dot(toTileXZ.Unit) < 0.15 then
+					return
+				end
+			end
 		end
 
 		state.lastScoop = now
