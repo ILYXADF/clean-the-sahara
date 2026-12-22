@@ -21,6 +21,9 @@ local REMOTE_NAMES = {
 	"SandstormVFX",
 	"RelicFound",
 	"DrinkWater",
+	"EquipRelic",
+	"UnequipRelic",
+	"UnlockRelicSlot",
 }
 
 local Remotes = {}
@@ -43,6 +46,9 @@ export type RemoteMap = {
 	SandstormVFX: RemoteEvent,
 	RelicFound: RemoteEvent,
 	DrinkWater: RemoteEvent,
+	EquipRelic: RemoteEvent,
+	UnequipRelic: RemoteEvent,
+	UnlockRelicSlot: RemoteEvent,
 }
 
 function Remotes.Get(): RemoteMap
@@ -87,6 +93,9 @@ function Remotes.Get(): RemoteMap
 		SandstormVFX = resolved:WaitForChild("SandstormVFX") :: RemoteEvent,
 		RelicFound = resolved:WaitForChild("RelicFound") :: RemoteEvent,
 		DrinkWater = resolved:WaitForChild("DrinkWater") :: RemoteEvent,
+		EquipRelic = resolved:WaitForChild("EquipRelic") :: RemoteEvent,
+		UnequipRelic = resolved:WaitForChild("UnequipRelic") :: RemoteEvent,
+		UnlockRelicSlot = resolved:WaitForChild("UnlockRelicSlot") :: RemoteEvent,
 	}
 end
 

@@ -10,6 +10,7 @@ local LobbyConfig = require(Shared:WaitForChild("Config"):WaitForChild("LobbyCon
 local SaharaConfig = require(Shared:WaitForChild("Config"):WaitForChild("SaharaConfig"))
 local UpgradeConfig = require(Shared:WaitForChild("Config"):WaitForChild("UpgradeConfig"))
 local GlassConfig = require(Shared:WaitForChild("Config"):WaitForChild("GlassConfig"))
+local RelicConfig = require(Shared:WaitForChild("Config"):WaitForChild("RelicConfig"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 
 type TileData = {
@@ -57,6 +58,9 @@ export type PlayerState = {
 	prestige: number,
 	friendCount: number,
 	discoveredRelics: { [string]: boolean },
+	equippedRelics: { string },
+	coinRelicSlots: number,
+	robuxRelicSlots: number,
 	inSahara: boolean,
 	lastScoop: number,
 	robuxSmeltMult: number,
@@ -144,6 +148,56 @@ local function getRobuxSmeltMult(state: PlayerState): number
 	return math.max(1, state.robuxSmeltMult)
 end
 
+local function getMaxRelicSlots(state: PlayerState): number
+	return 1 + math.clamp(state.coinRelicSlots, 0, 3) + math.clamp(state.robuxRelicSlots, 0, 2)
+end
+
+local function getRelicTotals(state: PlayerState)
+	local carryPct = 0
+	local sellPct = 0
+	local smeltPct = 0
+	local scoopPct = 0
+	local walkSpeedPct = 0
+	local heatResistPct = 0
+	for _, relicId in ipairs(state.equippedRelics) do
+		local def = RelicConfig.GetById(relicId)
+		if def then
+			carryPct += def.bonuses.carryPct or 0
+			sellPct += def.bonuses.sellPct or 0
+			smeltPct += def.bonuses.smeltPct or 0
+			scoopPct += def.bonuses.scoopPct or 0
+			walkSpeedPct += def.bonuses.walkSpeedPct or 0
+			heatResistPct += def.bonuses.heatResistPct or 0
+		end
+	end
+	return {
+		carryPct = carryPct,
+		sellPct = sellPct,
+		smeltPct = smeltPct,
+		scoopPct = scoopPct,
+		walkSpeedPct = walkSpeedPct,
+		heatResistPct = heatResistPct,
+	}
+end
+
+local function getEffectiveMaxCarry(state: PlayerState): number
+	local base = getUpgradeValue(state, "MaxCarry")
+	local totals = getRelicTotals(state)
+	return math.max(1, math.round(base * (1 + totals.carryPct)))
+end
+
+local function getEffectiveScoopPower(state: PlayerState): number
+	local base = getUpgradeValue(state, "GrainsPerScoop")
+	local totals = getRelicTotals(state)
+	return math.max(1, math.round(base * (1 + totals.scoopPct)))
+end
+
+local function getEffectiveSmeltMult(state: PlayerState): number
+	local base = getUpgradeValue(state, "FurnaceSpeed")
+	local totals = getRelicTotals(state)
+	return math.max(0.1, base * getRobuxSmeltMult(state) * (1 + totals.smeltPct))
+end
+
 function SaharaService.GetCoinMultiplier(player: Player): number
 	local state = playerStates[player]
 	if not state then
@@ -151,7 +205,8 @@ function SaharaService.GetCoinMultiplier(player: Player): number
 	end
 	local prestigeMult = 1 + state.prestige * SaharaConfig.PRESTIGE_BONUS_PER_LEVEL
 	local friendMult = 1 + math.min(4, state.friendCount) * 0.15
-	return prestigeMult * friendMult
+	local totals = getRelicTotals(state)
+	return prestigeMult * friendMult * (1 + totals.sellPct)
 end
 
 local function updatePrestigeBadge(player: Player)
@@ -240,6 +295,57 @@ local function updateUmbrellaVisual(player: Player)
 	weldPart(Vector3.new(0.2, 5.2, 0.2), CFrame.new(0.85, 2.2, 0.35), Color3.fromRGB(132, 86, 48), Enum.Material.Wood)
 	weldPart(Vector3.new(5.6, 0.35, 5.6), CFrame.new(0.85, 4.8, 0.35), Color3.fromRGB(245, 92, 66), Enum.Material.Fabric)
 	weldPart(Vector3.new(2.8, 0.4, 5.7), CFrame.new(0.85, 4.84, 0.35), Color3.fromRGB(255, 245, 220), Enum.Material.Fabric)
+end
+
+local function updateRelicCharmsVisual(player: Player)
+	local state = playerStates[player]
+	local char = player.Character
+	if not state or not char then
+		return
+	end
+	local existing = char:FindFirstChild("EquippedRelicCharms")
+	if existing then
+		existing:Destroy()
+	end
+	local humanoid = char:FindFirstChildOfClass("Humanoid")
+	local totals = getRelicTotals(state)
+	if humanoid then
+		humanoid.WalkSpeed = 16 * (1 + totals.walkSpeedPct)
+	end
+	if #state.equippedRelics == 0 then
+		return
+	end
+	local torso = (char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")) :: BasePart?
+	if not torso then
+		return
+	end
+	local model = Instance.new("Model")
+	model.Name = "EquippedRelicCharms"
+	model.Parent = char
+
+	local count = #state.equippedRelics
+	for i, relicId in ipairs(state.equippedRelics) do
+		local def = RelicConfig.GetById(relicId)
+		if def then
+			local angle = ((i - 1) - (count - 1) * 0.5) * 0.42
+			local xOff = math.sin(angle) * 1.4
+			local yOff = 0.6 + math.cos(angle) * 0.4
+			local p = Instance.new("Part")
+			p.Shape = Enum.PartType.Ball
+			p.Size = Vector3.new(0.55, 0.55, 0.55)
+			p.Color = def.color
+			p.Material = Enum.Material.Neon
+			p.CanCollide = false
+			p.CanQuery = false
+			p.Massless = true
+			p.CFrame = torso.CFrame * CFrame.new(xOff, yOff, 1.05)
+			p.Parent = model
+			local w = Instance.new("WeldConstraint")
+			w.Part0 = torso
+			w.Part1 = p
+			w.Parent = p
+		end
+	end
 end
 
 local function updateEquippedTool(player: Player)
@@ -335,6 +441,12 @@ local function pushPlayerStats(player: Player)
 		friendBonusPct = math.min(4, state.friendCount) * 15,
 		coinMult = SaharaService.GetCoinMultiplier(player),
 		discoveredRelics = state.discoveredRelics,
+		equippedRelics = state.equippedRelics,
+		coinRelicSlots = state.coinRelicSlots,
+		robuxRelicSlots = state.robuxRelicSlots,
+		maxRelicSlots = getMaxRelicSlots(state),
+		effectiveMaxCarry = getEffectiveMaxCarry(state),
+		effectiveScoopPower = getEffectiveScoopPower(state),
 		heat = state.heat,
 		waterSips = state.waterSips,
 		maxWaterSips = getUpgradeValue(state, "WaterCanteen"),
@@ -1077,8 +1189,13 @@ function SaharaService.ApplySavedData(player: Player, data: { [string]: any })
 	if typeof(data.discoveredRelics) == "table" then
 		state.discoveredRelics = data.discoveredRelics
 	end
+	if typeof(data.equippedRelics) == "table" then
+		state.equippedRelics = data.equippedRelics
+	end
+	state.coinRelicSlots = math.clamp(data.coinRelicSlots or 0, 0, 3)
 	updatePrestigeBadge(player)
 	updateEquippedTool(player)
+	updateRelicCharmsVisual(player)
 	pushPlayerStats(player)
 end
 
@@ -1093,6 +1210,8 @@ function SaharaService.ExportPlayerData(player: Player): { [string]: any }?
 		prestige = state.prestige,
 		upgrades = state.upgrades,
 		discoveredRelics = state.discoveredRelics,
+		equippedRelics = state.equippedRelics,
+		coinRelicSlots = state.coinRelicSlots,
 	}
 end
 
@@ -1125,14 +1244,22 @@ function SaharaService.SetHasUmbrella(player: Player, owned: boolean)
 	end
 end
 
+function SaharaService.SetRobuxRelicSlots(player: Player, slots: number)
+	local state = playerStates[player]
+	if state then
+		state.robuxRelicSlots = math.clamp(slots, 0, 2)
+		pushPlayerStats(player)
+	end
+end
+
 function SaharaService.SetSmeltBoostMultiplier(player: Player, mult: number)
 	local state = playerStates[player]
 	if state then
 		state.robuxSmeltMult = math.max(1, mult)
 		if state.activeSmelt then
 			local tier = GlassConfig.GetTierById(state.activeSmelt.tierId)
-			local speedMult = getUpgradeValue(state, "FurnaceSpeed") * getRobuxSmeltMult(state)
-			local newDur = tier.meltTime / math.max(0.1, speedMult)
+			local speedMult = getEffectiveSmeltMult(state)
+			local newDur = tier.meltTime / speedMult
 			local ratio = math.clamp(state.activeSmelt.elapsed / math.max(0.01, state.activeSmelt.duration), 0, 1)
 			state.activeSmelt.duration = newDur
 			state.activeSmelt.elapsed = ratio * newDur
@@ -1192,6 +1319,7 @@ function SaharaService.Init()
 			updatePrestigeBadge(player)
 			updateEquippedTool(player)
 			updateUmbrellaVisual(player)
+			updateRelicCharmsVisual(player)
 			local st = playerStates[player]
 			if st and st.inSahara then
 				char:PivotTo(CFrame.new(computedSpawnPos))
@@ -1209,6 +1337,9 @@ function SaharaService.Init()
 				prestige = 0,
 				friendCount = 0,
 				discoveredRelics = {},
+				equippedRelics = {},
+				coinRelicSlots = 0,
+				robuxRelicSlots = 0,
 				inSahara = false,
 				lastScoop = 0,
 				robuxSmeltMult = 1,
@@ -1315,14 +1446,14 @@ function SaharaService.Init()
 			end
 		end
 
-		local maxCarry = getUpgradeValue(state, "MaxCarry")
+		local maxCarry = getEffectiveMaxCarry(state)
 		local remainingSpace = maxCarry - state.carriedGrains
 		if remainingSpace <= 0 then
 			return
 		end
 
 		state.lastScoop = now
-		local power = getUpgradeValue(state, "GrainsPerScoop")
+		local power = getEffectiveScoopPower(state)
 		local totalTaken = applyDamageToTile(target, math.min(power, remainingSpace))
 
 		if radius > 0 and totalTaken < remainingSpace then
@@ -1436,6 +1567,66 @@ function SaharaService.Init()
 		pushPlayerStats(player)
 	end)
 
+	remotes.EquipRelic.OnServerEvent:Connect(function(player: Player, relicId: any)
+		if typeof(relicId) ~= "string" then
+			return
+		end
+		local state = playerStates[player]
+		if not state or not state.inSahara or not state.discoveredRelics[relicId] then
+			return
+		end
+		for _, eq in ipairs(state.equippedRelics) do
+			if eq == relicId then
+				return
+			end
+		end
+		if #state.equippedRelics >= getMaxRelicSlots(state) then
+			remotes.NotifyToast:FireClient(player, "All Relic slots full! Unlock more slots in the Relics menu.")
+			return
+		end
+		table.insert(state.equippedRelics, relicId)
+		updateRelicCharmsVisual(player)
+		pushPlayerStats(player)
+	end)
+
+	remotes.UnequipRelic.OnServerEvent:Connect(function(player: Player, relicId: any)
+		if typeof(relicId) ~= "string" then
+			return
+		end
+		local state = playerStates[player]
+		if not state then
+			return
+		end
+		for i, eq in ipairs(state.equippedRelics) do
+			if eq == relicId then
+				table.remove(state.equippedRelics, i)
+				updateRelicCharmsVisual(player)
+				pushPlayerStats(player)
+				return
+			end
+		end
+	end)
+
+	remotes.UnlockRelicSlot.OnServerEvent:Connect(function(player: Player)
+		local state = playerStates[player]
+		if not state or not state.inSahara then
+			return
+		end
+		local nextIdx = state.coinRelicSlots + 1
+		local cost = RelicConfig.COIN_SLOT_COSTS[nextIdx]
+		if not cost then
+			remotes.NotifyToast:FireClient(player, "Max Coin slots unlocked! Last 2 slots are Robux VIP.")
+			return
+		end
+		if state.coins < cost then
+			return
+		end
+		state.coins -= cost
+		state.coinRelicSlots += 1
+		pushPlayerStats(player)
+		remotes.NotifyToast:FireClient(player, string.format("Unlocked Relic Slot #%d!", getMaxRelicSlots(state)))
+	end)
+
 	remotes.DrinkWater.OnServerEvent:Connect(function(player: Player)
 		local state = playerStates[player]
 		if not state or not state.inSahara then
@@ -1490,7 +1681,8 @@ function SaharaService.Init()
 						state.waterSips = getUpgradeValue(state, "WaterCanteen")
 					else
 						local canteenLvl = state.upgrades.WaterCanteen or 1
-						local resist = math.min(0.6, (canteenLvl - 1) * 0.1)
+						local totals = getRelicTotals(state)
+						local resist = math.min(0.75, (canteenLvl - 1) * 0.1 + totals.heatResistPct)
 						state.heat = math.min(100, state.heat + SaharaConfig.HEAT_GAIN_PER_SEC * 0.25 * (1 - resist))
 						if state.heat >= 100 then
 							state.heat = 0
@@ -1523,8 +1715,8 @@ function SaharaService.Init()
 				if not state.activeSmelt and #state.smeltQueue > 0 then
 					local job = table.remove(state.smeltQueue, 1) :: SmeltJob
 					local tier = GlassConfig.GetTierById(job.tierId)
-					local speedMult = getUpgradeValue(state, "FurnaceSpeed") * getRobuxSmeltMult(state)
-					local duration = tier.meltTime / math.max(0.1, speedMult)
+					local speedMult = getEffectiveSmeltMult(state)
+					local duration = tier.meltTime / speedMult
 					state.activeSmelt = {
 						sand = job.sand,
 						tierId = tier.id,
