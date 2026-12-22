@@ -375,6 +375,14 @@ function SaharaController.Init()
 	scoopBtnStroke.Thickness = 2
 	scoopBtnStroke.Parent = scoopBtn
 
+	local scoopCooldownBar = Instance.new("Frame")
+	scoopCooldownBar.Name = "CooldownBar"
+	scoopCooldownBar.Size = UDim2.new(1, 0, 0, 6)
+	scoopCooldownBar.Position = UDim2.new(0, 0, 1, -6)
+	scoopCooldownBar.BackgroundColor3 = Color3.fromRGB(56, 214, 130)
+	scoopCooldownBar.BorderSizePixel = 0
+	scoopCooldownBar.Parent = scoopBtn
+
 	-- Front-block highlight SelectionBox
 	local selectionBox = Instance.new("SelectionBox")
 	selectionBox.Name = "FrontSandHighlight"
@@ -638,9 +646,15 @@ function SaharaController.Init()
 		local hitPart = findFrontSandBlock()
 		setTargetPart(hitPart)
 
+		local now = os.clock()
+		local cooldown = getStatValue("ScoopCooldown")
+		local cdProgress = math.clamp((now - lastLocalScoop) / math.max(0.01, cooldown), 0, 1)
+		scoopCooldownBar.Size = UDim2.new(cdProgress, 0, 0, 6)
+		scoopCooldownBar.BackgroundColor3 = if cdProgress >= 1
+			then Color3.fromRGB(56, 214, 130)
+			else Color3.fromRGB(235, 118, 66)
+
 		if isHolding and hitPart and not shopModal.Visible and hitPart:GetAttribute("Protected") ~= true then
-			local now = os.clock()
-			local cooldown = getStatValue("ScoopCooldown")
 			if now - lastLocalScoop >= cooldown then
 				local tileId = hitPart:GetAttribute("TileId")
 				if typeof(tileId) == "number" then
