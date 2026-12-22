@@ -1,5 +1,6 @@
 --!strict
 
+local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
@@ -12,10 +13,14 @@ local Remotes = require(Shared:WaitForChild("Remotes"))
 
 type TileData = {
 	id: number,
+	gx: number,
+	gz: number,
 	part: Part,
+	cap: Part?,
 	hp: number,
 	maxHp: number,
 	origHeight: number,
+	height: number,
 	pos: Vector3,
 	protected: boolean,
 }
@@ -33,6 +38,8 @@ local SaharaService = {}
 
 local remotes: Remotes.RemoteMap
 local tilesById: { [number]: TileData } = {}
+local gridTiles: { [number]: { [number]: TileData? } } = {}
+local dunesFolderRef: Folder? = nil
 local playerStates: { [Player]: PlayerState } = {}
 local totalWorldGrains = 0
 local clearedWorldGrains = 0
@@ -99,14 +106,64 @@ local function pushSaharaProgress(targetPlayer: Player?)
 end
 
 local function computeRawDuneHeight(gx: number, gz: number): number
-	local nx = gx * 0.14
-	local nz = gz * 0.14
+	local nx = gx * 0.085
+	local nz = gz * 0.085
 	local n1 = math.noise(nx, nz, 1.7) -- roughly -0.5 .. 0.5
-	local n2 = math.noise(nx * 2.1, nz * 2.1, 4.3) * 0.4
-	local ridge = math.sin(gx * 0.28 + gz * 0.18) * 0.25
+	local n2 = math.noise(nx * 2.0, nz * 2.0, 4.3) * 0.3
+	local ridge = math.sin(gx * 0.16 + gz * 0.11) * 0.22
 	local normalized = math.clamp((n1 + n2 + ridge + 0.55) / 1.1, 0, 1)
 	return SaharaConfig.MIN_DUNE_HEIGHT
 		+ normalized * (SaharaConfig.MAX_DUNE_HEIGHT - SaharaConfig.MIN_DUNE_HEIGHT)
+end
+
+local function getCellHeight(gx: number, gz: number): number
+	local col = gridTiles[gx]
+	if not col then
+		return 0
+	end
+	local tile = col[gz]
+	if not tile or tile.hp <= 0 then
+		return 0
+	end
+	return tile.height
+end
+
+local function updateSmoothCap(gx: number, gz: number)
+	local col = gridTiles[gx]
+	local tile = if col then col[gz] else nil
+	if not tile or tile.hp <= 0 then
+		return
+	end
+	local cap = tile.cap
+	if not cap then
+		return
+	end
+
+	local hL = if gx > 0 then getCellHeight(gx - 1, gz) else tile.height
+	local hR = if gx < SaharaConfig.GRID_X - 1 then getCellHeight(gx + 1, gz) else tile.height
+	local hU = if gz > 0 then getCellHeight(gx, gz - 1) else tile.height
+	local hD = if gz < SaharaConfig.GRID_Z - 1 then getCellHeight(gx, gz + 1) else tile.height
+
+	local normal = Vector3.new(
+		-(hR - hL) / (2 * SaharaConfig.TILE_SIZE),
+		1,
+		-(hD - hU) / (2 * SaharaConfig.TILE_SIZE)
+	).Unit
+
+	local right = Vector3.new(1, 0, 0)
+	local back = right:Cross(normal).Unit
+	local orthoRight = normal:Cross(back).Unit
+	local topPos = Vector3.new(tile.pos.X, tile.height - 0.55, tile.pos.Z)
+	cap.CFrame = CFrame.fromMatrix(topPos, orthoRight, normal, back)
+	cap.Color = tile.part.Color
+end
+
+local function refreshCapsAround(gx: number, gz: number)
+	updateSmoothCap(gx, gz)
+	updateSmoothCap(gx - 1, gz)
+	updateSmoothCap(gx + 1, gz)
+	updateSmoothCap(gx, gz - 1)
+	updateSmoothCap(gx, gz + 1)
 end
 
 local function buildShopStand(basecampFolder: Folder, standPos: Vector3)
@@ -303,8 +360,10 @@ local function buildSaharaWorld()
 	local dunesFolder = Instance.new("Folder")
 	dunesFolder.Name = "Dunes"
 	dunesFolder.Parent = mapFolder
+	dunesFolderRef = dunesFolder
 
 	table.clear(tilesById)
+	table.clear(gridTiles)
 	totalWorldGrains = 0
 	clearedWorldGrains = 0
 
@@ -324,6 +383,7 @@ local function buildSaharaWorld()
 	local nextId = 1
 
 	for gx = 0, SaharaConfig.GRID_X - 1 do
+		gridTiles[gx] = {}
 		for gz = 0, SaharaConfig.GRID_Z - 1 do
 			local wx = startX + gx * SaharaConfig.TILE_SIZE
 			local wz = startZ + gz * SaharaConfig.TILE_SIZE
@@ -365,19 +425,41 @@ local function buildSaharaWorld()
 			part:SetAttribute("OrigHeight", height)
 			part:SetAttribute("Protected", isProtected)
 
-			tilesById[nextId] = {
+			local cap = makePart({
+				name = "Cap",
+				size = Vector3.new(SaharaConfig.TILE_SIZE * 1.18, 1.4, SaharaConfig.TILE_SIZE * 1.18),
+				position = Vector3.new(wx, height - 0.55, wz),
+				color = sandColor,
+				material = Enum.Material.Sand,
+				parent = part,
+			})
+			cap.CanQuery = false
+
+			local tileData: TileData = {
 				id = nextId,
+				gx = gx,
+				gz = gz,
 				part = part,
+				cap = cap,
 				hp = hp,
 				maxHp = hp,
 				origHeight = height,
+				height = height,
 				pos = pos,
 				protected = isProtected,
 			}
+			tilesById[nextId] = tileData
+			gridTiles[gx][gz] = tileData
 			if not isProtected then
 				totalWorldGrains += hp
 			end
 			nextId += 1
+		end
+	end
+
+	for gx = 0, SaharaConfig.GRID_X - 1 do
+		for gz = 0, SaharaConfig.GRID_Z - 1 do
+			updateSmoothCap(gx, gz)
 		end
 	end
 
@@ -394,14 +476,20 @@ local function applyDamageToTile(tile: TileData, damage: number): number
 
 	if tile.hp <= 0 then
 		tilesById[tile.id] = nil
+		if gridTiles[tile.gx] then
+			gridTiles[tile.gx][tile.gz] = nil
+		end
+		tile.height = 0
 		tile.part:Destroy()
 	else
 		local ratio = tile.hp / tile.maxHp
 		local newHeight = math.max(0.35, tile.origHeight * ratio)
+		tile.height = newHeight
 		tile.part.Size = Vector3.new(SaharaConfig.TILE_SIZE, newHeight, SaharaConfig.TILE_SIZE)
 		tile.part.Position = Vector3.new(tile.pos.X, newHeight * 0.5, tile.pos.Z)
 		tile.part:SetAttribute("HP", tile.hp)
 	end
+	refreshCapsAround(tile.gx, tile.gz)
 
 	return taken
 end
@@ -422,6 +510,21 @@ end
 
 function SaharaService.Init()
 	remotes = Remotes.Get()
+
+	-- Warm Sahara desert lighting
+	Lighting.ClockTime = 14.5
+	Lighting.Ambient = Color3.fromRGB(145, 128, 102)
+	Lighting.OutdoorAmbient = Color3.fromRGB(168, 146, 114)
+	if not Lighting:FindFirstChildOfClass("Atmosphere") then
+		local atmo = Instance.new("Atmosphere")
+		atmo.Density = 0.28
+		atmo.Color = Color3.fromRGB(238, 214, 174)
+		atmo.Decay = Color3.fromRGB(214, 176, 124)
+		atmo.Glare = 0.3
+		atmo.Haze = 1.4
+		atmo.Parent = Lighting
+	end
+
 	buildSaharaWorld()
 
 	local function initPlayer(player: Player)
