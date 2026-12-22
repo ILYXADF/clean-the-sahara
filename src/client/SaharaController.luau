@@ -35,6 +35,7 @@ function SaharaController.Init()
 		conveyorFull = false,
 		robuxSmeltMult = 1,
 		prestige = 0,
+		friendBonusPct = 0,
 		coinMult = 1,
 		discoveredRelics = {} :: { [string]: boolean },
 		totalGrains = 0,
@@ -1016,7 +1017,11 @@ function SaharaController.Init()
 	local function refreshHudUI()
 		coinsLabel.Text = string.format("Coins: %d", playerStats.coins)
 		glassLabel.Text = string.format("Panels: %d", #playerStats.carriedPanels)
-		powerLabel.Text = string.format("Power: %d/dig", getStatValue("GrainsPerScoop"))
+		if playerStats.friendBonusPct > 0 then
+			powerLabel.Text = string.format("Power: %d | +%d%% Friend", getStatValue("GrainsPerScoop"), playerStats.friendBonusPct)
+		else
+			powerLabel.Text = string.format("Power: %d/dig", getStatValue("GrainsPerScoop"))
+		end
 		local maxCarry = getStatValue("MaxCarry")
 		if playerStats.carriedGrains >= maxCarry then
 			holdingLabel.Text = string.format("HANDS FULL (%d / %d) — PUT IN FURNACE!", playerStats.carriedGrains, maxCarry)
@@ -1303,6 +1308,7 @@ function SaharaController.Init()
 		playerStats.conveyorFull = payload.conveyorFull == true
 		playerStats.robuxSmeltMult = payload.robuxSmeltMult or 1
 		playerStats.prestige = payload.prestige or 0
+		playerStats.friendBonusPct = payload.friendBonusPct or 0
 		playerStats.coinMult = payload.coinMult or 1
 		playerStats.discoveredRelics = payload.discoveredRelics or playerStats.discoveredRelics
 		playerStats.totalGrains = payload.totalGrains or 0

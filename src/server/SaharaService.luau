@@ -54,6 +54,7 @@ export type PlayerState = {
 	carriedPanels: { GlassPanel },
 	totalGrains: number,
 	prestige: number,
+	friendCount: number,
 	discoveredRelics: { [string]: boolean },
 	inSahara: boolean,
 	lastScoop: number,
@@ -142,7 +143,9 @@ function SaharaService.GetCoinMultiplier(player: Player): number
 	if not state then
 		return 1
 	end
-	return 1 + state.prestige * SaharaConfig.PRESTIGE_BONUS_PER_LEVEL
+	local prestigeMult = 1 + state.prestige * SaharaConfig.PRESTIGE_BONUS_PER_LEVEL
+	local friendMult = 1 + math.min(4, state.friendCount) * 0.15
+	return prestigeMult * friendMult
 end
 
 local function updatePrestigeBadge(player: Player)
@@ -213,6 +216,7 @@ local function pushPlayerStats(player: Player)
 		robuxSmeltMult = getRobuxSmeltMult(state),
 		totalGrains = state.totalGrains,
 		prestige = state.prestige,
+		friendBonusPct = math.min(4, state.friendCount) * 15,
 		coinMult = SaharaService.GetCoinMultiplier(player),
 		discoveredRelics = state.discoveredRelics,
 		inSahara = state.inSahara,
@@ -868,6 +872,10 @@ function SaharaService.SetRelicService(relicService: any)
 	end
 end
 
+function SaharaService.GetShopPosition(): Vector3
+	return computedShopPos
+end
+
 function SaharaService.GetSpawnPosition(): Vector3
 	return computedSpawnPos
 end
@@ -916,6 +924,7 @@ function SaharaService.Init()
 				carriedPanels = {},
 				totalGrains = 0,
 				prestige = 0,
+				friendCount = 0,
 				discoveredRelics = {},
 				inSahara = false,
 				lastScoop = 0,
@@ -937,12 +946,39 @@ function SaharaService.Init()
 		end)
 	end
 
+	local function recomputeAllFriends()
+		local all = Players:GetPlayers()
+		for _, p in ipairs(all) do
+			local st = playerStates[p]
+			if st then
+				local count = 0
+				for _, other in ipairs(all) do
+					if other ~= p then
+						local ok, isFriend = pcall(function()
+							return p:IsFriendsWith(other.UserId)
+						end)
+						if ok and isFriend then
+							count += 1
+						end
+					end
+				end
+				st.friendCount = count
+				pushPlayerStats(p)
+			end
+		end
+	end
+
 	for _, p in ipairs(Players:GetPlayers()) do
 		initPlayer(p)
 	end
-	Players.PlayerAdded:Connect(initPlayer)
+	task.spawn(recomputeAllFriends)
+	Players.PlayerAdded:Connect(function(p: Player)
+		initPlayer(p)
+		task.spawn(recomputeAllFriends)
+	end)
 	Players.PlayerRemoving:Connect(function(player: Player)
 		playerStates[player] = nil
+		task.defer(recomputeAllFriends)
 	end)
 
 	remotes.ScoopSand.OnServerEvent:Connect(function(player: Player, tileId: any)
