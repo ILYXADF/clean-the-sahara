@@ -1198,6 +1198,67 @@ local function createSandTile(gx: number, gz: number, wx: number, wz: number, he
 	return tileData
 end
 
+local function buildSaharaWorld()
+	local existingMap = Workspace:FindFirstChild("SaharaMap")
+	if existingMap then
+		existingMap:Destroy()
+	end
+	local existingPlaceholder = Workspace:FindFirstChild("SaharaPlaceholder")
+	if existingPlaceholder then
+		existingPlaceholder:Destroy()
+	end
+
+	local mapFolder = Instance.new("Folder")
+	mapFolder.Name = "SaharaMap"
+	mapFolder.Parent = Workspace
+
+	local center = SaharaConfig.CENTER_POS
+	local spanX = SaharaConfig.GRID_X * SaharaConfig.TILE_SIZE
+	local spanZ = SaharaConfig.GRID_Z * SaharaConfig.TILE_SIZE
+
+	-- Desert bedrock floor (top surface at Y = 0)
+	makePart({
+		name = "DesertBedrock",
+		size = Vector3.new(spanX + 20, 4, spanZ + 20),
+		position = center - Vector3.new(0, 2, 0),
+		color = Color3.fromRGB(110, 96, 80),
+		material = Enum.Material.Slate,
+		parent = mapFolder,
+	})
+
+	-- Low sandstone boundary walls around the desert
+	local wallColor = Color3.fromRGB(186, 146, 94)
+	local halfX = spanX * 0.5 + 10
+	local halfZ = spanZ * 0.5 + 10
+	makePart({ name = "WallN", size = Vector3.new(spanX + 22, 8, 2), position = center + Vector3.new(0, 4, -halfZ), color = wallColor, material = Enum.Material.Sandstone, parent = mapFolder })
+	makePart({ name = "WallS", size = Vector3.new(spanX + 22, 8, 2), position = center + Vector3.new(0, 4, halfZ), color = wallColor, material = Enum.Material.Sandstone, parent = mapFolder })
+	makePart({ name = "WallW", size = Vector3.new(2, 8, spanZ + 22), position = center + Vector3.new(-halfX, 4, 0), color = wallColor, material = Enum.Material.Sandstone, parent = mapFolder })
+	makePart({ name = "WallE", size = Vector3.new(2, 8, spanZ + 22), position = center + Vector3.new(halfX, 4, 0), color = wallColor, material = Enum.Material.Sandstone, parent = mapFolder })
+
+	-- Rolling Dunes Grid (fills entire Sahara; basecamp rests on a leveled sand plateau)
+	local basecampFolder = Instance.new("Folder")
+	basecampFolder.Name = "Basecamp"
+	basecampFolder.Parent = mapFolder
+
+	local dunesFolder = Instance.new("Folder")
+	dunesFolder.Name = "Dunes"
+	dunesFolder.Parent = mapFolder
+	dunesFolderRef = dunesFolder
+
+	table.clear(tilesById)
+	table.clear(gridTiles)
+	table.clear(physicsQueue)
+	table.clear(physicsQueued)
+	table.clear(shadeZones)
+	totalWorldGrains = 0
+	clearedWorldGrains = 0
+	nextTileId = 1
+
+	local startX = center.X - spanX * 0.5 + SaharaConfig.TILE_SIZE * 0.5
+	local startZ = center.Z - spanZ * 0.5 + SaharaConfig.TILE_SIZE * 0.5
+	gridOriginX = startX
+	gridOriginZ = startZ
+
 	local shopGridX = math.clamp(math.round((SaharaConfig.SHOP_STAND_POS.X - startX) / SaharaConfig.TILE_SIZE), 0, SaharaConfig.GRID_X - 1)
 	local shopGridZ = math.clamp(math.round((SaharaConfig.SHOP_STAND_POS.Z - startZ) / SaharaConfig.TILE_SIZE), 0, SaharaConfig.GRID_Z - 1)
 	local shopBaseY = computeRawDuneHeight(shopGridX, shopGridZ)
