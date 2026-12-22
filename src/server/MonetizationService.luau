@@ -28,6 +28,7 @@ local function recomputeSmeltMult(player: Player)
 	end
 	if saharaServiceRef then
 		saharaServiceRef.SetSmeltBoostMultiplier(player, bestMult)
+		saharaServiceRef.SetHasUmbrella(player, owned ~= nil and owned["sun_umbrella"] == true)
 	end
 end
 
@@ -82,6 +83,16 @@ function MonetizationService.Init(saharaService: any)
 					end
 				end
 			end
+			for _, pass in ipairs(MonetizationConfig.UTILITY_PASSES) do
+				if pass.gamePassId > 0 then
+					local ok, owns = pcall(function()
+						return MarketplaceService:UserOwnsGamePassAsync(player.UserId, pass.gamePassId)
+					end)
+					if ok and owns and ownedPassesByPlayer[player] then
+						ownedPassesByPlayer[player][pass.id] = true
+					end
+				end
+			end
 			if player.Parent == Players then
 				recomputeSmeltMult(player)
 			end
@@ -101,7 +112,7 @@ function MonetizationService.Init(saharaService: any)
 		if not wasPurchased then
 			return
 		end
-		local pass = MonetizationConfig.GetPassByGamePassId(gamePassId)
+		local pass: any = MonetizationConfig.GetPassByGamePassId(gamePassId) or MonetizationConfig.GetUtilityPassByGamePassId(gamePassId)
 		if pass then
 			ownedPassesByPlayer[player] = ownedPassesByPlayer[player] or {}
 			ownedPassesByPlayer[player][pass.id] = true
@@ -140,7 +151,7 @@ function MonetizationService.Init(saharaService: any)
 		if typeof(passId) ~= "string" then
 			return
 		end
-		local pass = MonetizationConfig.GetPassById(passId)
+		local pass: any = MonetizationConfig.GetPassById(passId) or MonetizationConfig.GetUtilityPassById(passId)
 		if not pass then
 			return
 		end

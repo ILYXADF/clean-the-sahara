@@ -37,6 +37,11 @@ function SaharaController.Init()
 		prestige = 0,
 		friendBonusPct = 0,
 		coinMult = 1,
+		heat = 0,
+		waterSips = 0,
+		maxWaterSips = 0,
+		inShade = true,
+		hasUmbrella = false,
 		discoveredRelics = {} :: { [string]: boolean },
 		totalGrains = 0,
 		upgrades = {
@@ -46,6 +51,7 @@ function SaharaController.Init()
 			GlassValue = 1,
 			ScoopRadius = 1,
 			ScoopCooldown = 1,
+			WaterCanteen = 1,
 		},
 	}
 
@@ -119,7 +125,7 @@ function SaharaController.Init()
 	-- Top-center Progress & Stats HUD
 	local hudFrame = Instance.new("Frame")
 	hudFrame.Name = "HudFrame"
-	hudFrame.Size = UDim2.fromOffset(420, 128)
+	hudFrame.Size = UDim2.fromOffset(420, 152)
 	hudFrame.Position = UDim2.new(0.5, 0, 0, 14)
 	hudFrame.AnchorPoint = Vector2.new(0.5, 0)
 	hudFrame.BackgroundColor3 = Color3.fromRGB(26, 22, 18)
@@ -216,6 +222,26 @@ function SaharaController.Init()
 	furnaceStatusLabel.TextColor3 = Color3.fromRGB(255, 178, 96)
 	furnaceStatusLabel.TextScaled = true
 	furnaceStatusLabel.Parent = hudFrame
+
+	local heatLabel = Instance.new("TextLabel")
+	heatLabel.Size = UDim2.new(1, -24, 0, 18)
+	heatLabel.Position = UDim2.fromOffset(12, 124)
+	heatLabel.BackgroundTransparency = 1
+	heatLabel.Font = Enum.Font.GothamBlack
+	heatLabel.Text = "IN SHADE (0% Heat)"
+	heatLabel.TextColor3 = Color3.fromRGB(130, 235, 255)
+	heatLabel.TextScaled = true
+	heatLabel.Parent = hudFrame
+
+	-- Heatstroke red screen vignette
+	local heatVignette = Instance.new("Frame")
+	heatVignette.Name = "HeatVignette"
+	heatVignette.Size = UDim2.fromScale(1, 1)
+	heatVignette.BackgroundColor3 = Color3.fromRGB(255, 58, 32)
+	heatVignette.BackgroundTransparency = 1
+	heatVignette.ZIndex = 1
+	heatVignette.Visible = false
+	heatVignette.Parent = screenGui
 
 	-- Top-left ESC Return hint pill (also clickable on mobile)
 	local escHintBtn = Instance.new("TextButton")
@@ -586,6 +612,62 @@ function SaharaController.Init()
 	local passBtnRefs: { [string]: { btn: TextButton, mult: number } } = {}
 	local orderIdx = 1
 
+	for _, upass in ipairs(MonetizationConfig.UTILITY_PASSES) do
+		local row = Instance.new("Frame")
+		row.LayoutOrder = orderIdx
+		orderIdx += 1
+		row.Size = UDim2.new(1, -10, 0, 68)
+		row.BackgroundColor3 = Color3.fromRGB(54, 34, 42)
+		row.ZIndex = 11
+		row.Parent = storeScrollFrame
+		local rowCorner = Instance.new("UICorner")
+		rowCorner.CornerRadius = UDim.new(0, 10)
+		rowCorner.Parent = row
+
+		local rowTitle = Instance.new("TextLabel")
+		rowTitle.Size = UDim2.new(0.62, -12, 0, 26)
+		rowTitle.Position = UDim2.fromOffset(12, 8)
+		rowTitle.BackgroundTransparency = 1
+		rowTitle.Font = Enum.Font.GothamBlack
+		rowTitle.Text = upass.name
+		rowTitle.TextColor3 = Color3.fromRGB(255, 178, 215)
+		rowTitle.TextXAlignment = Enum.TextXAlignment.Left
+		rowTitle.TextScaled = true
+		rowTitle.ZIndex = 12
+		rowTitle.Parent = row
+
+		local rowInfo = Instance.new("TextLabel")
+		rowInfo.Size = UDim2.new(0.62, -12, 0, 24)
+		rowInfo.Position = UDim2.fromOffset(12, 36)
+		rowInfo.BackgroundTransparency = 1
+		rowInfo.Font = Enum.Font.GothamMedium
+		rowInfo.Text = upass.desc
+		rowInfo.TextColor3 = Color3.fromRGB(224, 224, 224)
+		rowInfo.TextXAlignment = Enum.TextXAlignment.Left
+		rowInfo.TextScaled = true
+		rowInfo.ZIndex = 12
+		rowInfo.Parent = row
+
+		local buyPassBtn = Instance.new("TextButton")
+		buyPassBtn.Size = UDim2.new(0.34, -12, 0, 44)
+		buyPassBtn.Position = UDim2.new(0.66, 0, 0.5, -22)
+		buyPassBtn.BackgroundColor3 = Color3.fromRGB(245, 152, 54)
+		buyPassBtn.Font = Enum.Font.GothamBlack
+		buyPassBtn.Text = string.format("%d R$", upass.priceRobux)
+		buyPassBtn.TextColor3 = Color3.fromRGB(22, 18, 12)
+		buyPassBtn.TextScaled = true
+		buyPassBtn.ZIndex = 12
+		buyPassBtn.Parent = row
+		local bpCorner = Instance.new("UICorner")
+		bpCorner.CornerRadius = UDim.new(0, 8)
+		bpCorner.Parent = buyPassBtn
+
+		buyPassBtn.Activated:Connect(function()
+			remotes.BuyGamePass:FireServer(upass.id)
+		end)
+		passBtnRefs[upass.id] = { btn = buyPassBtn, mult = 0 }
+	end
+
 	for _, pass in ipairs(MonetizationConfig.SMELT_PASSES) do
 		local row = Instance.new("Frame")
 		row.LayoutOrder = orderIdx
@@ -839,6 +921,23 @@ function SaharaController.Init()
 	scoopCooldownBar.BorderSizePixel = 0
 	scoopCooldownBar.Parent = scoopBtn
 
+	-- Bottom-right [F] WATER button
+	local waterBtn = Instance.new("TextButton")
+	waterBtn.Name = "WaterButton"
+	waterBtn.Size = UDim2.fromOffset(148, 46)
+	waterBtn.Position = UDim2.new(1, -200, 1, -28)
+	waterBtn.AnchorPoint = Vector2.new(1, 1)
+	waterBtn.BackgroundColor3 = Color3.fromRGB(56, 178, 245)
+	waterBtn.Font = Enum.Font.GothamBlack
+	waterBtn.Text = "[F] WATER (0/0)"
+	waterBtn.TextColor3 = Color3.fromRGB(16, 26, 36)
+	waterBtn.TextScaled = true
+	waterBtn.Visible = false
+	waterBtn.Parent = screenGui
+	local waterBtnCorner = Instance.new("UICorner")
+	waterBtnCorner.CornerRadius = UDim.new(0, 12)
+	waterBtnCorner.Parent = waterBtn
+
 	-- Front-block highlight SelectionBox
 	local selectionBox = Instance.new("SelectionBox")
 	selectionBox.Name = "FrontSandHighlight"
@@ -947,6 +1046,18 @@ function SaharaController.Init()
 		triggerPrestigeBtn.BackgroundColor3 = if canPrestige
 			then Color3.fromRGB(240, 140, 48)
 			else Color3.fromRGB(92, 86, 78)
+		for _, upass in ipairs(MonetizationConfig.UTILITY_PASSES) do
+			local ref = passBtnRefs[upass.id]
+			if ref and upass.id == "sun_umbrella" then
+				if playerStats.hasUmbrella then
+					ref.btn.Text = "OWNED"
+					ref.btn.BackgroundColor3 = Color3.fromRGB(92, 86, 78)
+				else
+					ref.btn.Text = string.format("%d R$", upass.priceRobux)
+					ref.btn.BackgroundColor3 = Color3.fromRGB(245, 152, 54)
+				end
+			end
+		end
 		for _, pass in ipairs(MonetizationConfig.SMELT_PASSES) do
 			local ref = passBtnRefs[pass.id]
 			if ref then
@@ -1111,6 +1222,30 @@ function SaharaController.Init()
 
 		renderConveyorPanels()
 		refreshRelicsUI()
+
+		if playerStats.hasUmbrella then
+			heatLabel.Text = "UMBRELLA PROTECTED (0% Heat)"
+			heatLabel.TextColor3 = Color3.fromRGB(145, 255, 178)
+			heatVignette.Visible = false
+			waterBtn.Visible = false
+		else
+			local hPct = math.round(playerStats.heat)
+			if playerStats.inShade then
+				heatLabel.Text = string.format("IN SHADE — Cooling (%d%% Heat)", hPct)
+				heatLabel.TextColor3 = Color3.fromRGB(115, 232, 255)
+			elseif hPct >= 70 then
+				heatLabel.Text = string.format("SUNSTROKE DANGER: %d%% — FIND SHADE OR DRINK [F]!", hPct)
+				heatLabel.TextColor3 = Color3.fromRGB(255, 86, 72)
+			else
+				heatLabel.Text = string.format("SUN HEAT: %d%% (Find Oasis/Basecamp Shade)", hPct)
+				heatLabel.TextColor3 = Color3.fromRGB(255, 198, 92)
+			end
+			heatVignette.Visible = hPct >= 65
+			heatVignette.BackgroundTransparency = math.clamp(1 - ((hPct - 65) / 35) * 0.48, 0.52, 1)
+			waterBtn.Visible = playerStats.maxWaterSips > 0
+			waterBtn.Text = string.format("[F] WATER (%d/%d)", playerStats.waterSips, playerStats.maxWaterSips)
+		end
+
 		if shopModal.Visible then
 			refreshShopUI()
 		end
@@ -1301,12 +1436,20 @@ function SaharaController.Init()
 		isHolding = false
 	end)
 
+	waterBtn.Activated:Connect(function()
+		if inSahara then
+			remotes.DrinkWater:FireServer()
+		end
+	end)
+
 	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
 		if gameProcessed or not inSahara then
 			return
 		end
 		if input.KeyCode == Enum.KeyCode.E then
 			isHolding = true
+		elseif input.KeyCode == Enum.KeyCode.F then
+			remotes.DrinkWater:FireServer()
 		end
 	end)
 
@@ -1370,6 +1513,11 @@ function SaharaController.Init()
 		playerStats.prestige = payload.prestige or 0
 		playerStats.friendBonusPct = payload.friendBonusPct or 0
 		playerStats.coinMult = payload.coinMult or 1
+		playerStats.heat = payload.heat or 0
+		playerStats.waterSips = payload.waterSips or 0
+		playerStats.maxWaterSips = payload.maxWaterSips or 0
+		playerStats.inShade = payload.inShade == true
+		playerStats.hasUmbrella = payload.hasUmbrella == true
 		playerStats.discoveredRelics = payload.discoveredRelics or playerStats.discoveredRelics
 		playerStats.totalGrains = payload.totalGrains or 0
 		playerStats.upgrades = payload.upgrades or playerStats.upgrades
