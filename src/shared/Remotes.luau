@@ -26,6 +26,9 @@ local REMOTE_NAMES = {
 	"UnlockRelicSlot",
 	"BuyOrUpgradeTool",
 	"EquipTool",
+	"BuyVehicle",
+	"ToggleVehicle",
+	"OpenGarage",
 }
 
 local Remotes = {}
@@ -53,6 +56,9 @@ export type RemoteMap = {
 	UnlockRelicSlot: RemoteEvent,
 	BuyOrUpgradeTool: RemoteEvent,
 	EquipTool: RemoteEvent,
+	BuyVehicle: RemoteEvent,
+	ToggleVehicle: RemoteEvent,
+	OpenGarage: RemoteEvent,
 }
 
 function Remotes.Get(): RemoteMap
@@ -102,6 +108,9 @@ function Remotes.Get(): RemoteMap
 		UnlockRelicSlot = resolved:WaitForChild("UnlockRelicSlot") :: RemoteEvent,
 		BuyOrUpgradeTool = resolved:WaitForChild("BuyOrUpgradeTool") :: RemoteEvent,
 		EquipTool = resolved:WaitForChild("EquipTool") :: RemoteEvent,
+		BuyVehicle = resolved:WaitForChild("BuyVehicle") :: RemoteEvent,
+		ToggleVehicle = resolved:WaitForChild("ToggleVehicle") :: RemoteEvent,
+		OpenGarage = resolved:WaitForChild("OpenGarage") :: RemoteEvent,
 	}
 end
 

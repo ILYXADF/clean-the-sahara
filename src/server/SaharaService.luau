@@ -11,6 +11,7 @@ local SaharaConfig = require(Shared:WaitForChild("Config"):WaitForChild("SaharaC
 local UpgradeConfig = require(Shared:WaitForChild("Config"):WaitForChild("UpgradeConfig"))
 local GlassConfig = require(Shared:WaitForChild("Config"):WaitForChild("GlassConfig"))
 local RelicConfig = require(Shared:WaitForChild("Config"):WaitForChild("RelicConfig"))
+local VehicleConfig = require(Shared:WaitForChild("Config"):WaitForChild("VehicleConfig"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 
 type TileData = {
@@ -71,6 +72,9 @@ export type PlayerState = {
 	nextPanelId: number,
 	equippedToolId: string,
 	toolLevels: { [string]: number },
+	ownedVehicles: { [string]: boolean },
+	equippedVehicleId: string?,
+	inVehicle: boolean,
 	upgrades: { [string]: number },
 }
 
@@ -87,7 +91,9 @@ local clearedWorldGrains = 0
 local computedSpawnPos = SaharaConfig.BASECAMP_SPAWN_POS
 local computedShopPos = SaharaConfig.SHOP_STAND_POS
 local computedDepositPos = SaharaConfig.SHOP_STAND_POS + Vector3.new(-16.5, 0, -6.5)
+local computedGarageDepositPos = SaharaConfig.SHOP_STAND_POS + Vector3.new(-47, 0, -2)
 local DEPOSIT_ZONE_RADIUS = 8.5
+local GARAGE_DEPOSIT_RADIUS = 12
 local gridOriginX = 0
 local gridOriginZ = 0
 local worldMinX = 0
@@ -197,6 +203,12 @@ end
 
 local function getEffectiveMaxCarry(state: PlayerState): number
 	local base = getUpgradeValue(state, "MaxCarry")
+	if state.inVehicle and state.equippedVehicleId then
+		local veh = VehicleConfig.GetById(state.equippedVehicleId)
+		if veh then
+			base = math.max(base, veh.carryCapacity)
+		end
+	end
 	local totals = getRelicTotals(state)
 	return math.max(1, math.round(base * (1 + totals.carryPct)))
 end
@@ -204,6 +216,12 @@ end
 local function getEffectiveScoopPower(state: PlayerState): number
 	local toolLvl = math.max(1, state.toolLevels[state.equippedToolId] or 1)
 	local base = UpgradeConfig.GetToolGrains(state.equippedToolId, toolLvl)
+	if state.inVehicle and state.equippedVehicleId then
+		local veh = VehicleConfig.GetById(state.equippedVehicleId)
+		if veh then
+			base = math.max(base, veh.scoopPower)
+		end
+	end
 	local totals = getRelicTotals(state)
 	local prestigeBonus = state.prestige * 0.20
 	return math.max(1, math.round(base * (1 + prestigeBonus + totals.scoopPct)))
@@ -212,6 +230,12 @@ end
 local function getEffectiveCooldown(state: PlayerState): number
 	local toolLvl = math.max(1, state.toolLevels[state.equippedToolId] or 1)
 	local toolCd = UpgradeConfig.GetToolCooldown(state.equippedToolId, toolLvl)
+	if state.inVehicle and state.equippedVehicleId then
+		local veh = VehicleConfig.GetById(state.equippedVehicleId)
+		if veh then
+			toolCd = veh.cooldown
+		end
+	end
 	local cdMult = getUpgradeValue(state, "ScoopCooldown")
 	return math.max(0.15, toolCd * cdMult)
 end
@@ -330,11 +354,95 @@ local function updateWalkSpeed(player: Player)
 		return
 	end
 	local totals = getRelicTotals(state)
-	local baseSpeed = getUpgradeValue(state, "WalkSpeed") * (1 + totals.walkSpeedPct)
+	local rawSpeed = getUpgradeValue(state, "WalkSpeed")
+	if state.inVehicle and state.equippedVehicleId then
+		local veh = VehicleConfig.GetById(state.equippedVehicleId)
+		if veh then
+			rawSpeed = math.max(rawSpeed, veh.speed)
+		end
+	end
+	local baseSpeed = rawSpeed * (1 + totals.walkSpeedPct)
 	local maxCarry = math.max(1, getEffectiveMaxCarry(state))
 	local fillRatio = math.clamp(state.carriedGrains / maxCarry, 0, 1)
 	local weightPenalty = fillRatio * 0.21
 	humanoid.WalkSpeed = math.max(7, baseSpeed * (1 - weightPenalty))
+end
+
+local function updateVehicleVisual(player: Player)
+	local state = playerStates[player]
+	local char = player.Character
+	if not state or not char then
+		return
+	end
+	local existing = char:FindFirstChild("ActiveVehicleModel")
+	if existing then
+		existing:Destroy()
+	end
+	if not state.inVehicle or not state.equippedVehicleId then
+		return
+	end
+	local veh = VehicleConfig.GetById(state.equippedVehicleId)
+	if not veh then
+		return
+	end
+	local hrp = char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not hrp then
+		return
+	end
+
+	local model = Instance.new("Model")
+	model.Name = "ActiveVehicleModel"
+	model.Parent = char
+
+	local function weldPart(size: Vector3, offset: CFrame, color: Color3, mat: Enum.Material, shape: Enum.PartType?): Part
+		local p = Instance.new("Part")
+		p.Size = size
+		p.Color = color
+		p.Material = mat
+		if shape then
+			p.Shape = shape
+		end
+		p.CanCollide = false
+		p.CanQuery = false
+		p.Massless = true
+		p.CFrame = hrp.CFrame * offset
+		p.Parent = model
+		local w = Instance.new("WeldConstraint")
+		w.Part0 = hrp
+		w.Part1 = p
+		w.Parent = p
+		return p
+	end
+
+	local isMega = (veh.id == "mega_twin_truck" or veh.id == "heavy_rig")
+	local isMid = (veh.id == "suction_van" or veh.id == "sweeper_quad")
+	local w = if isMega then 6.4 elseif isMid then 4.8 else 3.4
+	local l = if isMega then 9.2 elseif isMid then 6.6 else 4.8
+	local h = if isMega then 2.4 elseif isMid then 1.6 else 1.0
+
+	-- Chassis + 4 wheels
+	weldPart(Vector3.new(w, h, l), CFrame.new(0, -1.6, 0.3), veh.color, Enum.Material.Metal)
+	for _, wOff in ipairs({
+		Vector3.new(-w * 0.54, -2.4, -l * 0.34),
+		Vector3.new(w * 0.54, -2.4, -l * 0.34),
+		Vector3.new(-w * 0.54, -2.4, l * 0.34),
+		Vector3.new(w * 0.54, -2.4, l * 0.34),
+	}) do
+		weldPart(Vector3.new(0.6, 1.3, 1.3), CFrame.new(wOff), Color3.fromRGB(30, 32, 36), Enum.Material.Plastic, Enum.PartType.Cylinder)
+	end
+	-- Rear Sand Tank
+	weldPart(Vector3.new(w * 0.85, h * 1.15, l * 0.45), CFrame.new(0, -0.4 + h * 0.5, l * 0.25), Color3.fromRGB(228, 192, 118), Enum.Material.Sand)
+	-- Front Suction Turbine(s)
+	if veh.id == "mega_twin_truck" then
+		-- Double sucking machines on front!
+		weldPart(Vector3.new(1.5, 1.5, 2.2), CFrame.new(-1.8, -1.1, -l * 0.5 - 0.8), Color3.fromRGB(48, 52, 58), Enum.Material.Metal)
+		weldPart(Vector3.new(1.5, 1.5, 2.2), CFrame.new(1.8, -1.1, -l * 0.5 - 0.8), Color3.fromRGB(48, 52, 58), Enum.Material.Metal)
+		weldPart(Vector3.new(1.7, 1.7, 0.4), CFrame.new(-1.8, -1.1, -l * 0.5 - 2.0), veh.accentColor, Enum.Material.Neon)
+		weldPart(Vector3.new(1.7, 1.7, 0.4), CFrame.new(1.8, -1.1, -l * 0.5 - 2.0), veh.accentColor, Enum.Material.Neon)
+	else
+		weldPart(Vector3.new(1.4, 1.2, 1.6), CFrame.new(0, -1.1, -l * 0.5 - 0.6), Color3.fromRGB(48, 52, 58), Enum.Material.Metal)
+		weldPart(Vector3.new(1.6, 1.4, 0.35), CFrame.new(0, -1.1, -l * 0.5 - 1.5), veh.accentColor, Enum.Material.Neon)
+	end
 end
 
 local function updateRelicCharmsVisual(player: Player)
@@ -570,6 +678,9 @@ local function pushPlayerStats(player: Player)
 		glassSellBonus = getUpgradeValue(state, "GlassSellBonus"),
 		equippedToolId = state.equippedToolId,
 		toolLevels = state.toolLevels,
+		ownedVehicles = state.ownedVehicles,
+		equippedVehicleId = state.equippedVehicleId,
+		inVehicle = state.inVehicle,
 		toolName = UpgradeConfig.GetToolById(state.equippedToolId).name,
 		containerName = getUpgradeLabel(state, "MaxCarry"),
 		heat = state.heat,
@@ -1117,6 +1228,69 @@ local function buildShopStand(basecampFolder: Folder, standPos: Vector3)
 		lbl.TextScaled = true
 		lbl.Parent = gui
 	end
+
+	-- Basecamp Sand Vacuum Garage & Furnace Suction Pipe
+	local garagePos = furnacePos + Vector3.new(-22, 0, -2)
+	local garageFolder = Instance.new("Folder")
+	garageFolder.Name = "SandGarage"
+	garageFolder.Parent = standFolder
+
+	makePart({ name = "GarageBack", size = Vector3.new(20, 11, 1.2), position = garagePos + Vector3.new(0, 5.5, 7.5), color = Color3.fromRGB(66, 72, 80), material = Enum.Material.Metal, parent = garageFolder })
+	makePart({ name = "GarageWallL", size = Vector3.new(1.2, 11, 16), position = garagePos + Vector3.new(-9.4, 5.5, 0), color = Color3.fromRGB(66, 72, 80), material = Enum.Material.Metal, parent = garageFolder })
+	makePart({ name = "GarageWallR", size = Vector3.new(1.2, 11, 16), position = garagePos + Vector3.new(9.4, 5.5, 0), color = Color3.fromRGB(66, 72, 80), material = Enum.Material.Metal, parent = garageFolder })
+	makePart({ name = "GarageRoof", size = Vector3.new(21, 1, 17), position = garagePos + Vector3.new(0, 11.4, 0), color = Color3.fromRGB(214, 152, 58), material = Enum.Material.Metal, parent = garageFolder })
+
+	-- Overhead suction pipe connecting Garage into SaharaFurnace
+	makePart({ name = "FurnaceSuctionPipe", size = Vector3.new(14, 1.6, 1.6), position = garagePos + Vector3.new(15.5, 8.2, 2), color = Color3.fromRGB(108, 114, 124), material = Enum.Material.Metal, parent = garageFolder })
+
+	local garageSign = makePart({ name = "GarageSign", size = Vector3.new(16, 2.2, 0.4), position = garagePos + Vector3.new(0, 9.6, -7.8), color = Color3.fromRGB(26, 28, 32), material = Enum.Material.Metal, parent = garageFolder })
+	for _, face in ipairs({ Enum.NormalId.Front, Enum.NormalId.Back }) do
+		local gGui = Instance.new("SurfaceGui")
+		gGui.Face = face
+		gGui.Parent = garageSign
+		local gLbl = Instance.new("TextLabel")
+		gLbl.Size = UDim2.fromScale(1, 1)
+		gLbl.BackgroundTransparency = 1
+		gLbl.Font = Enum.Font.GothamBlack
+		gLbl.Text = "SAND VACUUM GARAGE — [E] VEHICLES"
+		gLbl.TextColor3 = Color3.fromRGB(115, 240, 255)
+		gLbl.TextScaled = true
+		gLbl.Parent = gGui
+	end
+
+	computedGarageDepositPos = garagePos + Vector3.new(0, 0, -2)
+	makePart({
+		name = "GarageDepositPad",
+		size = Vector3.new(14, 0.28, 12),
+		position = computedGarageDepositPos + Vector3.new(0, 0.15, 0),
+		color = Color3.fromRGB(92, 224, 255),
+		material = Enum.Material.Neon,
+		canCollide = false,
+		parent = garageFolder,
+	})
+	local gTerm = makePart({
+		name = "GarageTerminal",
+		size = Vector3.new(2.4, 3.8, 2.0),
+		position = garagePos + Vector3.new(7.2, 1.9, -6.2),
+		color = Color3.fromRGB(58, 168, 235),
+		material = Enum.Material.Metal,
+		parent = garageFolder,
+	})
+	local garagePrompt = Instance.new("ProximityPrompt")
+	garagePrompt.Name = "OpenGaragePrompt"
+	garagePrompt.KeyboardKeyCode = Enum.KeyCode.E
+	garagePrompt.ActionText = "Open Vehicle Garage"
+	garagePrompt.ObjectText = "Sand Vacuum Garage"
+	garagePrompt.HoldDuration = 0
+	garagePrompt.MaxActivationDistance = 15
+	garagePrompt.RequiresLineOfSight = false
+	garagePrompt.Parent = gTerm
+	garagePrompt.Triggered:Connect(function(player: Player)
+		local state = playerStates[player]
+		if state and state.inSahara then
+			remotes.OpenGarage:FireClient(player)
+		end
+	end)
 end
 
 local function createSandTile(gx: number, gz: number, wx: number, wz: number, height: number, isProtected: boolean, hpOverride: number?): TileData
@@ -1245,7 +1419,7 @@ local function buildSaharaWorld()
 	local pavCenterX = computedShopPos.X - 2
 	local pavCenterZ = computedShopPos.Z - 4.5
 	table.insert(shadeZones, {
-		minX = pavCenterX - 31,
+		minX = pavCenterX - 54,
 		maxX = pavCenterX + 31,
 		minZ = pavCenterZ - 14,
 		maxZ = pavCenterZ + 14,
@@ -1356,6 +1530,16 @@ function SaharaService.ApplySavedData(player: Player, data: { [string]: any })
 	if (state.toolLevels[state.equippedToolId] or 0) < 1 then
 		state.equippedToolId = "bare_hands"
 	end
+	if typeof(data.ownedVehicles) == "table" then
+		for k, v in pairs(data.ownedVehicles) do
+			if v == true then
+				state.ownedVehicles[k] = true
+			end
+		end
+	end
+	if typeof(data.equippedVehicleId) == "string" and state.ownedVehicles[data.equippedVehicleId] then
+		state.equippedVehicleId = data.equippedVehicleId
+	end
 	if typeof(data.discoveredRelics) == "table" then
 		state.discoveredRelics = data.discoveredRelics
 	end
@@ -1383,6 +1567,8 @@ function SaharaService.ExportPlayerData(player: Player): { [string]: any }?
 		upgrades = state.upgrades,
 		equippedToolId = state.equippedToolId,
 		toolLevels = state.toolLevels,
+		ownedVehicles = state.ownedVehicles,
+		equippedVehicleId = state.equippedVehicleId,
 		discoveredRelics = state.discoveredRelics,
 		equippedRelics = state.equippedRelics,
 		coinRelicSlots = state.coinRelicSlots,
@@ -1496,6 +1682,7 @@ function SaharaService.Init()
 			updateCarryContainerVisual(player)
 			updateUmbrellaVisual(player)
 			updateRelicCharmsVisual(player)
+			updateVehicleVisual(player)
 			updateWalkSpeed(player)
 			local st = playerStates[player]
 			if st and st.inSahara then
@@ -1527,6 +1714,9 @@ function SaharaService.Init()
 				nextPanelId = 1,
 				equippedToolId = "bare_hands",
 				toolLevels = { bare_hands = 1 },
+				ownedVehicles = {},
+				equippedVehicleId = nil,
+				inVehicle = false,
 				upgrades = {
 					MaxCarry = 1,
 					WalkSpeed = 1,
@@ -1760,6 +1950,58 @@ function SaharaService.Init()
 		pushPlayerStats(player)
 	end)
 
+	remotes.BuyVehicle.OnServerEvent:Connect(function(player: Player, vehicleId: any)
+		if typeof(vehicleId) ~= "string" then
+			return
+		end
+		local state = playerStates[player]
+		local veh = VehicleConfig.GetById(vehicleId)
+		if not state or not state.inSahara or not veh then
+			return
+		end
+		if state.ownedVehicles[vehicleId] then
+			state.equippedVehicleId = vehicleId
+			state.inVehicle = true
+			updateVehicleVisual(player)
+			updateWalkSpeed(player)
+			pushPlayerStats(player)
+			return
+		end
+		if state.coins < veh.cost then
+			return
+		end
+		state.coins -= veh.cost
+		state.ownedVehicles[vehicleId] = true
+		state.equippedVehicleId = vehicleId
+		state.inVehicle = true
+		updateVehicleVisual(player)
+		updateWalkSpeed(player)
+		pushPlayerStats(player)
+		remotes.NotifyToast:FireClient(player, string.format("Purchased & entered %s!", veh.name))
+	end)
+
+	remotes.ToggleVehicle.OnServerEvent:Connect(function(player: Player, vehicleId: any)
+		local state = playerStates[player]
+		if not state or not state.inSahara then
+			return
+		end
+		if typeof(vehicleId) == "string" and state.ownedVehicles[vehicleId] then
+			if state.inVehicle and state.equippedVehicleId == vehicleId then
+				state.inVehicle = false
+			else
+				state.equippedVehicleId = vehicleId
+				state.inVehicle = true
+			end
+		elseif state.equippedVehicleId and state.ownedVehicles[state.equippedVehicleId] then
+			state.inVehicle = not state.inVehicle
+		else
+			return
+		end
+		updateVehicleVisual(player)
+		updateWalkSpeed(player)
+		pushPlayerStats(player)
+	end)
+
 	remotes.EquipTool.OnServerEvent:Connect(function(player: Player, toolId: any)
 		if typeof(toolId) ~= "string" then
 			return
@@ -1912,6 +2154,29 @@ function SaharaService.Init()
 				local prevSips = state.waterSips
 				local prevShade = state.inShade
 
+				-- Garage Deposit Bay: pipes vehicle/carried sand straight into Furnace
+				if state.carriedGrains > 0 then
+					local gdx = hrp.Position.X - computedGarageDepositPos.X
+					local gdz = hrp.Position.Z - computedGarageDepositPos.Z
+					if math.sqrt(gdx * gdx + gdz * gdz) <= GARAGE_DEPOSIT_RADIUS then
+						local totalSand = state.carriedGrains
+						state.carriedGrains = 0
+						local batches = math.min(5, totalSand)
+						local perBatch = math.floor(totalSand / batches)
+						local rem = totalSand % batches
+						for b = 1, batches do
+							local amt = perBatch + (if b <= rem then 1 else 0)
+							if amt > 0 then
+								table.insert(state.smeltQueue, { sand = amt, tierId = GlassConfig.GetTierForSand(amt).id })
+							end
+						end
+						updateCarryContainerVisual(player)
+						updateWalkSpeed(player)
+						pushPlayerStats(player)
+						remotes.NotifyToast:FireClient(player, string.format("Garage piped %d sand straight into the Furnace!", totalSand))
+					end
+				end
+
 				-- Auto-deposit into Furnace when standing in Deposit Zone with Bucket/Sack/Roller
 				local carryLvl = state.upgrades.MaxCarry or 1
 				if state.carriedGrains > 0 and carryLvl >= 2 then
@@ -1962,7 +2227,8 @@ function SaharaService.Init()
 						local canteenLvl = state.upgrades.WaterCanteen or 1
 						local totals = getRelicTotals(state)
 						local resist = math.min(0.75, (canteenLvl - 1) * 0.1 + totals.heatResistPct)
-						state.heat = math.min(100, state.heat + SaharaConfig.HEAT_GAIN_PER_SEC * 0.25 * (1 - resist))
+						local vehMult = if state.inVehicle then SaharaConfig.VEHICLE_HEAT_MULT else 1
+						state.heat = math.min(100, state.heat + SaharaConfig.HEAT_GAIN_PER_SEC * 0.25 * (1 - resist) * vehMult)
 						if state.heat >= 100 then
 							state.heat = 0
 							state.carriedGrains = 0
