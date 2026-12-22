@@ -13,6 +13,7 @@ local REMOTE_NAMES = {
 	"PlayerStatsUpdated",
 	"SaharaProgressUpdated",
 	"OpenShop",
+	"SandSlideVFX",
 }
 
 local Remotes = {}
@@ -27,6 +28,7 @@ export type RemoteMap = {
 	PlayerStatsUpdated: RemoteEvent,
 	SaharaProgressUpdated: RemoteEvent,
 	OpenShop: RemoteEvent,
+	SandSlideVFX: RemoteEvent,
 }
 
 function Remotes.Get(): RemoteMap
@@ -63,6 +65,7 @@ function Remotes.Get(): RemoteMap
 		PlayerStatsUpdated = resolved:WaitForChild("PlayerStatsUpdated") :: RemoteEvent,
 		SaharaProgressUpdated = resolved:WaitForChild("SaharaProgressUpdated") :: RemoteEvent,
 		OpenShop = resolved:WaitForChild("OpenShop") :: RemoteEvent,
+		SandSlideVFX = resolved:WaitForChild("SandSlideVFX") :: RemoteEvent,
 	}
 end
 
