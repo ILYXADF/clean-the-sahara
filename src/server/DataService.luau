@@ -33,6 +33,7 @@ local function getDefaultData(): PlayerSaveData
 			GrainsPerScoop = 1,
 			MaxCarry = 1,
 			FurnaceSpeed = 1,
+			FurnaceTier = 1,
 			GlassValue = 1,
 			ScoopRadius = 1,
 			ScoopCooldown = 1,

@@ -13,7 +13,7 @@ export type UpgradeDefinition = {
 }
 
 local UpgradeConfig = {
-	ORDER = { "GrainsPerScoop", "MaxCarry", "FurnaceSpeed", "GlassValue", "ScoopRadius", "ScoopCooldown", "WaterCanteen" },
+	ORDER = { "GrainsPerScoop", "MaxCarry", "FurnaceSpeed", "FurnaceTier", "GlassValue", "ScoopRadius", "ScoopCooldown", "WaterCanteen" },
 
 	STATS = {
 		GrainsPerScoop = {
@@ -53,6 +53,18 @@ local UpgradeConfig = {
 				{ value = 1.55, cost = 120 },
 				{ value = 1.9, cost = 360 },
 				{ value = 2.3, cost = 950 },
+			},
+		},
+		FurnaceTier = {
+			key = "FurnaceTier",
+			title = "Furnace Quality",
+			unit = "tier (luck)",
+			levels = {
+				{ value = 1, cost = 0 },
+				{ value = 2, cost = 120 },
+				{ value = 3, cost = 450 },
+				{ value = 4, cost = 1500 },
+				{ value = 5, cost = 4800 },
 			},
 		},
 		GlassValue = {
