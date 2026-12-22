@@ -12,6 +12,7 @@ local SaharaConfig = require(Shared:WaitForChild("Config"):WaitForChild("SaharaC
 local UpgradeConfig = require(Shared:WaitForChild("Config"):WaitForChild("UpgradeConfig"))
 local GlassConfig = require(Shared:WaitForChild("Config"):WaitForChild("GlassConfig"))
 local MonetizationConfig = require(Shared:WaitForChild("Config"):WaitForChild("MonetizationConfig"))
+local RelicConfig = require(Shared:WaitForChild("Config"):WaitForChild("RelicConfig"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 
 local SaharaController = {}
@@ -35,6 +36,7 @@ function SaharaController.Init()
 		robuxSmeltMult = 1,
 		prestige = 0,
 		coinMult = 1,
+		discoveredRelics = {} :: { [string]: boolean },
 		totalGrains = 0,
 		upgrades = {
 			GrainsPerScoop = 1,
@@ -198,6 +200,121 @@ function SaharaController.Init()
 	local storeBtnCorner = Instance.new("UICorner")
 	storeBtnCorner.CornerRadius = UDim.new(0, 8)
 	storeBtnCorner.Parent = openStoreBtn
+
+	-- Relics Index button
+	local openRelicsBtn = Instance.new("TextButton")
+	openRelicsBtn.Name = "OpenRelicsButton"
+	openRelicsBtn.Size = UDim2.fromOffset(128, 34)
+	openRelicsBtn.Position = UDim2.new(1, -16, 0, 104)
+	openRelicsBtn.AnchorPoint = Vector2.new(1, 0)
+	openRelicsBtn.BackgroundColor3 = Color3.fromRGB(165, 110, 245)
+	openRelicsBtn.Font = Enum.Font.GothamBlack
+	openRelicsBtn.Text = "RELICS (0/12)"
+	openRelicsBtn.TextColor3 = Color3.new(1, 1, 1)
+	openRelicsBtn.TextScaled = true
+	openRelicsBtn.Parent = screenGui
+	local relicsBtnCorner = Instance.new("UICorner")
+	relicsBtnCorner.CornerRadius = UDim.new(0, 8)
+	relicsBtnCorner.Parent = openRelicsBtn
+
+	-- Relics Modal
+	local relicsModal = Instance.new("Frame")
+	relicsModal.Name = "RelicsModal"
+	relicsModal.Size = UDim2.fromOffset(440, 420)
+	relicsModal.Position = UDim2.fromScale(0.5, 0.5)
+	relicsModal.AnchorPoint = Vector2.new(0.5, 0.5)
+	relicsModal.BackgroundColor3 = Color3.fromRGB(26, 22, 18)
+	relicsModal.BackgroundTransparency = 0.05
+	relicsModal.Visible = false
+	relicsModal.ZIndex = 14
+	relicsModal.Parent = screenGui
+	local rmCorner = Instance.new("UICorner")
+	rmCorner.CornerRadius = UDim.new(0, 14)
+	rmCorner.Parent = relicsModal
+	local rmStroke = Instance.new("UIStroke")
+	rmStroke.Color = Color3.fromRGB(165, 110, 245)
+	rmStroke.Thickness = 2
+	rmStroke.Parent = relicsModal
+
+	local relicsTitle = Instance.new("TextLabel")
+	relicsTitle.Size = UDim2.new(1, -60, 0, 34)
+	relicsTitle.Position = UDim2.fromOffset(16, 10)
+	relicsTitle.BackgroundTransparency = 1
+	relicsTitle.Font = Enum.Font.GothamBlack
+	relicsTitle.Text = "BURIED RELICS INDEX"
+	relicsTitle.TextColor3 = Color3.fromRGB(215, 180, 255)
+	relicsTitle.TextXAlignment = Enum.TextXAlignment.Left
+	relicsTitle.TextScaled = true
+	relicsTitle.ZIndex = 15
+	relicsTitle.Parent = relicsModal
+
+	local closeRelicsBtn = Instance.new("TextButton")
+	closeRelicsBtn.Size = UDim2.fromOffset(34, 34)
+	closeRelicsBtn.Position = UDim2.new(1, -44, 0, 10)
+	closeRelicsBtn.BackgroundColor3 = Color3.fromRGB(185, 64, 58)
+	closeRelicsBtn.Font = Enum.Font.GothamBlack
+	closeRelicsBtn.Text = "X"
+	closeRelicsBtn.TextColor3 = Color3.new(1, 1, 1)
+	closeRelicsBtn.TextScaled = true
+	closeRelicsBtn.ZIndex = 15
+	closeRelicsBtn.Parent = relicsModal
+	local crCorner = Instance.new("UICorner")
+	crCorner.CornerRadius = UDim.new(0, 8)
+	crCorner.Parent = closeRelicsBtn
+
+	local relicsScroll = Instance.new("ScrollingFrame")
+	relicsScroll.Size = UDim2.new(1, -24, 1, -64)
+	relicsScroll.Position = UDim2.fromOffset(12, 52)
+	relicsScroll.BackgroundTransparency = 1
+	relicsScroll.BorderSizePixel = 0
+	relicsScroll.ScrollBarThickness = 6
+	relicsScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+	relicsScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	relicsScroll.ZIndex = 15
+	relicsScroll.Parent = relicsModal
+
+	local relicsGrid = Instance.new("UIGridLayout")
+	relicsGrid.CellSize = UDim2.fromOffset(126, 92)
+	relicsGrid.CellPadding = UDim2.fromOffset(8, 8)
+	relicsGrid.SortOrder = Enum.SortOrder.LayoutOrder
+	relicsGrid.Parent = relicsScroll
+
+	local relicCardRefs: { [string]: { title: TextLabel, sub: TextLabel, frame: Frame } } = {}
+	for idx, relic in ipairs(RelicConfig.RELICS) do
+		local card = Instance.new("Frame")
+		card.LayoutOrder = idx
+		card.BackgroundColor3 = Color3.fromRGB(38, 32, 28)
+		card.ZIndex = 15
+		card.Parent = relicsScroll
+		local cCorner = Instance.new("UICorner")
+		cCorner.CornerRadius = UDim.new(0, 8)
+		cCorner.Parent = card
+
+		local cTitle = Instance.new("TextLabel")
+		cTitle.Size = UDim2.new(1, -10, 0, 42)
+		cTitle.Position = UDim2.fromOffset(5, 8)
+		cTitle.BackgroundTransparency = 1
+		cTitle.Font = Enum.Font.GothamBlack
+		cTitle.Text = "???"
+		cTitle.TextColor3 = Color3.fromRGB(160, 150, 140)
+		cTitle.TextWrapped = true
+		cTitle.TextScaled = true
+		cTitle.ZIndex = 16
+		cTitle.Parent = card
+
+		local cSub = Instance.new("TextLabel")
+		cSub.Size = UDim2.new(1, -10, 0, 32)
+		cSub.Position = UDim2.fromOffset(5, 52)
+		cSub.BackgroundTransparency = 1
+		cSub.Font = Enum.Font.GothamBold
+		cSub.Text = relic.rarity
+		cSub.TextColor3 = Color3.fromRGB(130, 120, 110)
+		cSub.TextScaled = true
+		cSub.ZIndex = 16
+		cSub.Parent = card
+
+		relicCardRefs[relic.id] = { title = cTitle, sub = cSub, frame = card }
+	end
 
 	-- Toast notification banner
 	local toastLabel = Instance.new("TextLabel")
@@ -871,6 +988,31 @@ function SaharaController.Init()
 		end
 	end
 
+	local function refreshRelicsUI()
+		local foundCount = 0
+		for _, relic in ipairs(RelicConfig.RELICS) do
+			local isFound = playerStats.discoveredRelics[relic.id] == true
+			local ref = relicCardRefs[relic.id]
+			if ref then
+				if isFound then
+					foundCount += 1
+					ref.title.Text = relic.name
+					ref.title.TextColor3 = relic.color
+					ref.sub.Text = string.format("%s (+%dc)", relic.rarity, relic.coinReward)
+					ref.sub.TextColor3 = Color3.fromRGB(220, 220, 220)
+					ref.frame.BackgroundColor3 = Color3.fromRGB(46, 38, 52)
+				else
+					ref.title.Text = "???"
+					ref.title.TextColor3 = Color3.fromRGB(140, 130, 120)
+					ref.sub.Text = relic.rarity
+					ref.sub.TextColor3 = Color3.fromRGB(120, 110, 100)
+					ref.frame.BackgroundColor3 = Color3.fromRGB(34, 28, 24)
+				end
+			end
+		end
+		openRelicsBtn.Text = string.format("RELICS (%d/%d)", foundCount, #RelicConfig.RELICS)
+	end
+
 	local function refreshHudUI()
 		coinsLabel.Text = string.format("Coins: %d", playerStats.coins)
 		glassLabel.Text = string.format("Panels: %d", #playerStats.carriedPanels)
@@ -910,6 +1052,7 @@ function SaharaController.Init()
 		end
 
 		renderConveyorPanels()
+		refreshRelicsUI()
 		if shopModal.Visible then
 			refreshShopUI()
 		end
@@ -1049,10 +1192,23 @@ function SaharaController.Init()
 
 	openStoreBtn.Activated:Connect(function()
 		if inSahara then
+			relicsModal.Visible = false
 			refreshShopUI()
 			setShopTab("store")
 			shopModal.Visible = true
 		end
+	end)
+
+	openRelicsBtn.Activated:Connect(function()
+		if inSahara then
+			shopModal.Visible = false
+			refreshRelicsUI()
+			relicsModal.Visible = not relicsModal.Visible
+		end
+	end)
+
+	closeRelicsBtn.Activated:Connect(function()
+		relicsModal.Visible = false
 	end)
 
 	escHintBtn.Activated:Connect(function()
@@ -1148,6 +1304,7 @@ function SaharaController.Init()
 		playerStats.robuxSmeltMult = payload.robuxSmeltMult or 1
 		playerStats.prestige = payload.prestige or 0
 		playerStats.coinMult = payload.coinMult or 1
+		playerStats.discoveredRelics = payload.discoveredRelics or playerStats.discoveredRelics
 		playerStats.totalGrains = payload.totalGrains or 0
 		playerStats.upgrades = payload.upgrades or playerStats.upgrades
 		inSahara = payload.inSahara == true
@@ -1155,6 +1312,7 @@ function SaharaController.Init()
 		if not inSahara then
 			isHolding = false
 			shopModal.Visible = false
+			relicsModal.Visible = false
 			returnBar.Visible = false
 			setTargetPart(nil)
 		else

@@ -65,6 +65,7 @@ export type PlayerState = {
 local SaharaService = {}
 
 local remotes: Remotes.RemoteMap
+local relicServiceRef: any = nil
 local tilesById: { [number]: TileData } = {}
 local gridTiles: { [number]: { [number]: TileData? } } = {}
 local dunesFolderRef: Folder? = nil
@@ -213,6 +214,7 @@ local function pushPlayerStats(player: Player)
 		totalGrains = state.totalGrains,
 		prestige = state.prestige,
 		coinMult = SaharaService.GetCoinMultiplier(player),
+		discoveredRelics = state.discoveredRelics,
 		inSahara = state.inSahara,
 		upgrades = state.upgrades,
 	})
@@ -753,6 +755,9 @@ local function buildSaharaWorld()
 	end
 
 	buildShopStand(basecampFolder, computedShopPos)
+	if relicServiceRef then
+		relicServiceRef.SpawnRelicsForMap(mapFolder, gridTiles)
+	end
 end
 
 local function applyDamageToTile(tile: TileData, damage: number): number
@@ -780,6 +785,9 @@ local function applyDamageToTile(tile: TileData, damage: number): number
 	end
 	refreshCapsAround(tile.gx, tile.gz)
 	enqueuePhysicsAround(tile.gx, tile.gz)
+	if relicServiceRef then
+		relicServiceRef.OnTileHeightChanged(tile.gx, tile.gz, tile.height)
+	end
 
 	return taken
 end
@@ -849,6 +857,14 @@ function SaharaService.SetSmeltBoostMultiplier(player: Player, mult: number)
 			state.activeSmelt.elapsed = ratio * newDur
 		end
 		pushPlayerStats(player)
+	end
+end
+
+function SaharaService.SetRelicService(relicService: any)
+	relicServiceRef = relicService
+	local mapFolder = Workspace:FindFirstChild("SaharaMap")
+	if mapFolder and mapFolder:IsA("Folder") then
+		relicServiceRef.SpawnRelicsForMap(mapFolder, gridTiles)
 	end
 end
 

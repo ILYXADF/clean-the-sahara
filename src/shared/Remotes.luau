@@ -19,6 +19,7 @@ local REMOTE_NAMES = {
 	"NotifyToast",
 	"TriggerPrestige",
 	"SandstormVFX",
+	"RelicFound",
 }
 
 local Remotes = {}
@@ -39,6 +40,7 @@ export type RemoteMap = {
 	NotifyToast: RemoteEvent,
 	TriggerPrestige: RemoteEvent,
 	SandstormVFX: RemoteEvent,
+	RelicFound: RemoteEvent,
 }
 
 function Remotes.Get(): RemoteMap
@@ -81,6 +83,7 @@ function Remotes.Get(): RemoteMap
 		NotifyToast = resolved:WaitForChild("NotifyToast") :: RemoteEvent,
 		TriggerPrestige = resolved:WaitForChild("TriggerPrestige") :: RemoteEvent,
 		SandstormVFX = resolved:WaitForChild("SandstormVFX") :: RemoteEvent,
+		RelicFound = resolved:WaitForChild("RelicFound") :: RemoteEvent,
 	}
 end
 
