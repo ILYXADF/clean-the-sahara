@@ -96,7 +96,7 @@ local nextTileId = 1
 local shadeZones: { { minX: number, maxX: number, minZ: number, maxZ: number } } = {}
 
 local VOXEL_SIZE = 4
-local Y_VOXELS = 8
+local Y_VOXELS = 9
 local MAX_SLOPE_DIFF = 1.6
 local physicsQueue: { { gx: number, gz: number } } = {}
 local physicsQueued: { [string]: boolean } = {}
@@ -333,7 +333,7 @@ local function updateWalkSpeed(player: Player)
 	local baseSpeed = getUpgradeValue(state, "WalkSpeed") * (1 + totals.walkSpeedPct)
 	local maxCarry = math.max(1, getEffectiveMaxCarry(state))
 	local fillRatio = math.clamp(state.carriedGrains / maxCarry, 0, 1)
-	local weightPenalty = if fillRatio >= 1 then 0.42 else fillRatio * 0.30
+	local weightPenalty = fillRatio * 0.21
 	humanoid.WalkSpeed = math.max(7, baseSpeed * (1 - weightPenalty))
 end
 
@@ -597,11 +597,11 @@ local function pushSaharaProgress(targetPlayer: Player?)
 end
 
 local function computeRawDuneHeight(gx: number, gz: number): number
-	local nx = gx * 0.0425
-	local nz = gz * 0.0425
+	local nx = gx * 0.036
+	local nz = gz * 0.036
 	local n1 = math.noise(nx, nz, 1.7) -- roughly -0.5 .. 0.5
 	local n2 = math.noise(nx * 2.0, nz * 2.0, 4.3) * 0.3
-	local ridge = math.sin(gx * 0.08 + gz * 0.055) * 0.22
+	local ridge = math.sin(gx * 0.065 + gz * 0.045) * 0.22
 	local normalized = math.clamp((n1 + n2 + ridge + 0.55) / 1.1, 0, 1)
 	return SaharaConfig.MIN_DUNE_HEIGHT
 		+ normalized * (SaharaConfig.MAX_DUNE_HEIGHT - SaharaConfig.MIN_DUNE_HEIGHT)
@@ -1251,10 +1251,15 @@ local function buildSaharaWorld()
 		maxZ = pavCenterZ + 14,
 	})
 
-	local spawnGridX = math.clamp(math.round((SaharaConfig.BASECAMP_SPAWN_POS.X - startX) / SaharaConfig.TILE_SIZE), 0, SaharaConfig.GRID_X - 1)
-	local spawnGridZ = math.clamp(math.round((SaharaConfig.BASECAMP_SPAWN_POS.Z - startZ) / SaharaConfig.TILE_SIZE), 0, SaharaConfig.GRID_Z - 1)
-	local spawnSurfaceY = computeRawDuneHeight(spawnGridX, spawnGridZ)
-	computedSpawnPos = Vector3.new(SaharaConfig.BASECAMP_SPAWN_POS.X, spawnSurfaceY + 4, SaharaConfig.BASECAMP_SPAWN_POS.Z)
+	computedSpawnPos = Vector3.new(SaharaConfig.BASECAMP_SPAWN_POS.X, shopBaseY + 6, SaharaConfig.BASECAMP_SPAWN_POS.Z)
+	makePart({
+		name = "BasecampSpawnPad",
+		size = Vector3.new(10, 0.3, 10),
+		position = Vector3.new(computedSpawnPos.X, shopBaseY + 0.15, computedSpawnPos.Z),
+		color = Color3.fromRGB(235, 198, 112),
+		material = Enum.Material.Sandstone,
+		parent = basecampFolder,
+	})
 
 	for gx = 0, SaharaConfig.GRID_X - 1 do
 		gridTiles[gx] = {}
@@ -1276,9 +1281,9 @@ local function buildSaharaWorld()
 		end
 	end
 
-	for cx = 0, SaharaConfig.GRID_X - 1, 21 do
-		for cz = 0, SaharaConfig.GRID_Z - 1, 21 do
-			syncTerrainRegion(cx, cx + 20, cz, cz + 20)
+	for cx = 0, SaharaConfig.GRID_X - 1, 28 do
+		for cz = 0, SaharaConfig.GRID_Z - 1, 28 do
+			syncTerrainRegion(cx, cx + 27, cz, cz + 27)
 		end
 	end
 
