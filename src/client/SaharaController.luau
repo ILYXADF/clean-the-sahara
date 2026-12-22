@@ -33,6 +33,8 @@ function SaharaController.Init()
 		activeSmelt = nil :: { tierId: string, remaining: number, duration: number }?,
 		conveyorFull = false,
 		robuxSmeltMult = 1,
+		prestige = 0,
+		coinMult = 1,
 		totalGrains = 0,
 		upgrades = {
 			GrainsPerScoop = 1,
@@ -355,7 +357,7 @@ function SaharaController.Init()
 	tabLayout.Parent = tabBar
 
 	local upgradesTabBtn = Instance.new("TextButton")
-	upgradesTabBtn.Size = UDim2.new(0.5, -4, 1, 0)
+	upgradesTabBtn.Size = UDim2.new(0.333, -5, 1, 0)
 	upgradesTabBtn.BackgroundColor3 = Color3.fromRGB(245, 198, 92)
 	upgradesTabBtn.Font = Enum.Font.GothamBlack
 	upgradesTabBtn.Text = "UPGRADES"
@@ -368,7 +370,7 @@ function SaharaController.Init()
 	upTabCorner.Parent = upgradesTabBtn
 
 	local storeTabBtn = Instance.new("TextButton")
-	storeTabBtn.Size = UDim2.new(0.5, -4, 1, 0)
+	storeTabBtn.Size = UDim2.new(0.333, -5, 1, 0)
 	storeTabBtn.BackgroundColor3 = Color3.fromRGB(58, 52, 46)
 	storeTabBtn.Font = Enum.Font.GothamBlack
 	storeTabBtn.Text = "ROBUX STORE"
@@ -379,6 +381,19 @@ function SaharaController.Init()
 	local stTabCorner = Instance.new("UICorner")
 	stTabCorner.CornerRadius = UDim.new(0, 8)
 	stTabCorner.Parent = storeTabBtn
+
+	local prestigeTabBtn = Instance.new("TextButton")
+	prestigeTabBtn.Size = UDim2.new(0.333, -5, 1, 0)
+	prestigeTabBtn.BackgroundColor3 = Color3.fromRGB(58, 52, 46)
+	prestigeTabBtn.Font = Enum.Font.GothamBlack
+	prestigeTabBtn.Text = "PRESTIGE"
+	prestigeTabBtn.TextColor3 = Color3.new(1, 1, 1)
+	prestigeTabBtn.TextScaled = true
+	prestigeTabBtn.ZIndex = 12
+	prestigeTabBtn.Parent = tabBar
+	local prTabCorner = Instance.new("UICorner")
+	prTabCorner.CornerRadius = UDim.new(0, 8)
+	prTabCorner.Parent = prestigeTabBtn
 
 	local storeScrollFrame = Instance.new("ScrollingFrame")
 	storeScrollFrame.Name = "StoreScrollFrame"
@@ -662,18 +677,105 @@ function SaharaController.Init()
 	selectionBox.SurfaceColor3 = Color3.fromRGB(255, 215, 80)
 	selectionBox.Parent = playerGui
 
+	-- Prestige Panel inside ShopModal
+	local prestigeFrame = Instance.new("Frame")
+	prestigeFrame.Name = "PrestigeFrame"
+	prestigeFrame.Size = UDim2.new(1, -24, 1, -124)
+	prestigeFrame.Position = UDim2.fromOffset(12, 112)
+	prestigeFrame.BackgroundColor3 = Color3.fromRGB(40, 30, 20)
+	prestigeFrame.Visible = false
+	prestigeFrame.ZIndex = 11
+	prestigeFrame.Parent = shopModal
+	local pfCorner = Instance.new("UICorner")
+	pfCorner.CornerRadius = UDim.new(0, 12)
+	pfCorner.Parent = prestigeFrame
+
+	local prestigeHeader = Instance.new("TextLabel")
+	prestigeHeader.Size = UDim2.new(1, -24, 0, 38)
+	prestigeHeader.Position = UDim2.fromOffset(12, 16)
+	prestigeHeader.BackgroundTransparency = 1
+	prestigeHeader.Font = Enum.Font.GothamBlack
+	prestigeHeader.Text = "SANDSTORM PRESTIGE [P0]"
+	prestigeHeader.TextColor3 = Color3.fromRGB(255, 212, 92)
+	prestigeHeader.TextScaled = true
+	prestigeHeader.ZIndex = 12
+	prestigeHeader.Parent = prestigeFrame
+
+	local prestigeDesc = Instance.new("TextLabel")
+	prestigeDesc.Size = UDim2.new(1, -24, 0, 120)
+	prestigeDesc.Position = UDim2.fromOffset(12, 62)
+	prestigeDesc.BackgroundTransparency = 1
+	prestigeDesc.Font = Enum.Font.GothamMedium
+	prestigeDesc.TextWrapped = true
+	prestigeDesc.Text = ""
+	prestigeDesc.TextColor3 = Color3.fromRGB(235, 224, 198)
+	prestigeDesc.TextScaled = true
+	prestigeDesc.ZIndex = 12
+	prestigeDesc.Parent = prestigeFrame
+
+	local triggerPrestigeBtn = Instance.new("TextButton")
+	triggerPrestigeBtn.Size = UDim2.new(1, -32, 0, 56)
+	triggerPrestigeBtn.Position = UDim2.new(0, 16, 1, -72)
+	triggerPrestigeBtn.BackgroundColor3 = Color3.fromRGB(240, 140, 48)
+	triggerPrestigeBtn.Font = Enum.Font.GothamBlack
+	triggerPrestigeBtn.Text = "TRIGGER SANDSTORM PRESTIGE"
+	triggerPrestigeBtn.TextColor3 = Color3.fromRGB(24, 16, 10)
+	triggerPrestigeBtn.TextScaled = true
+	triggerPrestigeBtn.ZIndex = 12
+	triggerPrestigeBtn.Parent = prestigeFrame
+	local tpCorner = Instance.new("UICorner")
+	tpCorner.CornerRadius = UDim.new(0, 10)
+	tpCorner.Parent = triggerPrestigeBtn
+
+	triggerPrestigeBtn.Activated:Connect(function()
+		remotes.TriggerPrestige:FireServer()
+	end)
+
+	-- Sandstorm fullscreen overlay
+	local sandstormOverlay = Instance.new("Frame")
+	sandstormOverlay.Name = "SandstormOverlay"
+	sandstormOverlay.Size = UDim2.fromScale(1, 1)
+	sandstormOverlay.BackgroundColor3 = Color3.fromRGB(235, 188, 102)
+	sandstormOverlay.BackgroundTransparency = 1
+	sandstormOverlay.Visible = false
+	sandstormOverlay.ZIndex = 30
+	sandstormOverlay.Parent = screenGui
+
 	local function setShopTab(tabName: string)
 		local isUpgrades = (tabName == "upgrades")
+		local isStore = (tabName == "store")
+		local isPrestige = (tabName == "prestige")
 		scrollFrame.Visible = isUpgrades
-		storeScrollFrame.Visible = not isUpgrades
+		storeScrollFrame.Visible = isStore
+		prestigeFrame.Visible = isPrestige
+
 		upgradesTabBtn.BackgroundColor3 = if isUpgrades then Color3.fromRGB(245, 198, 92) else Color3.fromRGB(58, 52, 46)
 		upgradesTabBtn.TextColor3 = if isUpgrades then Color3.fromRGB(26, 22, 18) else Color3.new(1, 1, 1)
-		storeTabBtn.BackgroundColor3 = if not isUpgrades then Color3.fromRGB(56, 214, 130) else Color3.fromRGB(58, 52, 46)
-		storeTabBtn.TextColor3 = if not isUpgrades then Color3.fromRGB(16, 26, 18) else Color3.new(1, 1, 1)
+		storeTabBtn.BackgroundColor3 = if isStore then Color3.fromRGB(56, 214, 130) else Color3.fromRGB(58, 52, 46)
+		storeTabBtn.TextColor3 = if isStore then Color3.fromRGB(16, 26, 18) else Color3.new(1, 1, 1)
+		prestigeTabBtn.BackgroundColor3 = if isPrestige then Color3.fromRGB(240, 140, 48) else Color3.fromRGB(58, 52, 46)
+		prestigeTabBtn.TextColor3 = if isPrestige then Color3.fromRGB(24, 16, 10) else Color3.new(1, 1, 1)
 	end
 
 	local function refreshShopUI()
-		shopCoins.Text = string.format("Available Sand Coins: %d | Smelt Boost: %dx", playerStats.coins, playerStats.robuxSmeltMult)
+		shopCoins.Text = string.format("Coins: %d | Smelt: %dx | Cash: %.1fx", playerStats.coins, playerStats.robuxSmeltMult, playerStats.coinMult)
+		local pCost = SaharaConfig.GetPrestigeCost(playerStats.prestige)
+		local curMult = 1 + playerStats.prestige * SaharaConfig.PRESTIGE_BONUS_PER_LEVEL
+		local nextMult = 1 + (playerStats.prestige + 1) * SaharaConfig.PRESTIGE_BONUS_PER_LEVEL
+		prestigeHeader.Text = string.format("SANDSTORM PRESTIGE [P%d]", playerStats.prestige)
+		prestigeDesc.Text = string.format(
+			"Resets Coins & Upgrades for a permanent Cash Multiplier!\n\nCurrent Bonus: %.1fx -> Next Bonus: %.1fx\nPrestige Cost: %d Coins",
+			curMult,
+			nextMult,
+			pCost
+		)
+		local canPrestige = playerStats.coins >= pCost
+		triggerPrestigeBtn.Text = if canPrestige
+			then string.format("PRESTIGE NOW (%d Coins)", pCost)
+			else string.format("NEED %d COINS", pCost)
+		triggerPrestigeBtn.BackgroundColor3 = if canPrestige
+			then Color3.fromRGB(240, 140, 48)
+			else Color3.fromRGB(92, 86, 78)
 		for _, pass in ipairs(MonetizationConfig.SMELT_PASSES) do
 			local ref = passBtnRefs[pass.id]
 			if ref then
@@ -941,6 +1043,10 @@ function SaharaController.Init()
 		setShopTab("store")
 	end)
 
+	prestigeTabBtn.Activated:Connect(function()
+		setShopTab("prestige")
+	end)
+
 	openStoreBtn.Activated:Connect(function()
 		if inSahara then
 			refreshShopUI()
@@ -1010,6 +1116,18 @@ function SaharaController.Init()
 		end)
 	end)
 
+	remotes.SandstormVFX.OnClientEvent:Connect(function()
+		sandstormOverlay.Visible = true
+		sandstormOverlay.BackgroundTransparency = 0.25
+		task.spawn(function()
+			for i = 1, 20 do
+				task.wait(0.06)
+				sandstormOverlay.BackgroundTransparency = 0.25 + (i / 20) * 0.75
+			end
+			sandstormOverlay.Visible = false
+		end)
+	end)
+
 	remotes.OpenShop.OnClientEvent:Connect(function()
 		if not inSahara then
 			return
@@ -1028,6 +1146,8 @@ function SaharaController.Init()
 		playerStats.activeSmelt = payload.activeSmelt
 		playerStats.conveyorFull = payload.conveyorFull == true
 		playerStats.robuxSmeltMult = payload.robuxSmeltMult or 1
+		playerStats.prestige = payload.prestige or 0
+		playerStats.coinMult = payload.coinMult or 1
 		playerStats.totalGrains = payload.totalGrains or 0
 		playerStats.upgrades = payload.upgrades or playerStats.upgrades
 		inSahara = payload.inSahara == true

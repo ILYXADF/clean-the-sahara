@@ -136,8 +136,56 @@ local function getRobuxSmeltMult(state: PlayerState): number
 	return math.max(1, state.robuxSmeltMult)
 end
 
-function SaharaService.GetCoinMultiplier(_player: Player): number
-	return 1
+function SaharaService.GetCoinMultiplier(player: Player): number
+	local state = playerStates[player]
+	if not state then
+		return 1
+	end
+	return 1 + state.prestige * SaharaConfig.PRESTIGE_BONUS_PER_LEVEL
+end
+
+local function updatePrestigeBadge(player: Player)
+	local state = playerStates[player]
+	local char = player.Character
+	local head = if char then char:FindFirstChild("Head") :: BasePart? else nil
+	if not state or not head then
+		return
+	end
+	local existing = head:FindFirstChild("PrestigeBadge")
+	if state.prestige <= 0 then
+		if existing then
+			existing:Destroy()
+		end
+		return
+	end
+	local bb: BillboardGui
+	if existing and existing:IsA("BillboardGui") then
+		bb = existing
+	else
+		bb = Instance.new("BillboardGui")
+		bb.Name = "PrestigeBadge"
+		bb.Size = UDim2.fromOffset(100, 28)
+		bb.StudsOffset = Vector3.new(0, 2.4, 0)
+		bb.MaxDistance = 60
+		bb.Parent = head
+
+		local lbl = Instance.new("TextLabel")
+		lbl.Name = "Label"
+		lbl.Size = UDim2.fromScale(1, 1)
+		lbl.BackgroundColor3 = Color3.fromRGB(48, 28, 12)
+		lbl.BackgroundTransparency = 0.2
+		lbl.Font = Enum.Font.GothamBlack
+		lbl.TextColor3 = Color3.fromRGB(255, 212, 84)
+		lbl.TextScaled = true
+		lbl.Parent = bb
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0, 6)
+		corner.Parent = lbl
+	end
+	local label = bb:FindFirstChild("Label") :: TextLabel?
+	if label then
+		label.Text = string.format("[P%d]", state.prestige)
+	end
 end
 
 local function pushPlayerStats(player: Player)
@@ -163,6 +211,8 @@ local function pushPlayerStats(player: Player)
 		conveyorFull = #state.conveyorPanels >= GlassConfig.MAX_CONVEYOR_PANELS,
 		robuxSmeltMult = getRobuxSmeltMult(state),
 		totalGrains = state.totalGrains,
+		prestige = state.prestige,
+		coinMult = SaharaService.GetCoinMultiplier(player),
 		inSahara = state.inSahara,
 		upgrades = state.upgrades,
 	})
@@ -752,6 +802,7 @@ function SaharaService.ApplySavedData(player: Player, data: { [string]: any })
 	if typeof(data.discoveredRelics) == "table" then
 		state.discoveredRelics = data.discoveredRelics
 	end
+	updatePrestigeBadge(player)
 	pushPlayerStats(player)
 end
 
@@ -835,6 +886,10 @@ function SaharaService.Init()
 	buildSaharaWorld()
 
 	local function initPlayer(player: Player)
+		player.CharacterAdded:Connect(function()
+			task.wait(0.2)
+			updatePrestigeBadge(player)
+		end)
 		if not playerStates[player] then
 			playerStates[player] = {
 				coins = 0,
@@ -958,6 +1013,20 @@ function SaharaService.Init()
 			state.totalGrains += totalTaken
 			pushPlayerStats(player)
 			pushSaharaProgress(nil)
+
+			if totalWorldGrains > 0 and clearedWorldGrains >= totalWorldGrains then
+				buildSaharaWorld()
+				pushSaharaProgress(nil)
+				for p, pState in pairs(playerStates) do
+					if pState.inSahara then
+						local bonus = math.round(500 * SaharaService.GetCoinMultiplier(p))
+						pState.coins += bonus
+						remotes.SandstormVFX:FireClient(p)
+						remotes.NotifyToast:FireClient(p, string.format("100%% CLEARED! Sandstorm refilled the Sahara (+%d Coins)!", bonus))
+						pushPlayerStats(p)
+					end
+				end
+			end
 		end
 	end)
 
@@ -980,6 +1049,31 @@ function SaharaService.Init()
 		state.coins -= nextEntry.cost
 		state.upgrades[key] = currentLevel + 1
 		pushPlayerStats(player)
+	end)
+
+	remotes.TriggerPrestige.OnServerEvent:Connect(function(player: Player)
+		local state = playerStates[player]
+		if not state or not state.inSahara then
+			return
+		end
+		local cost = SaharaConfig.GetPrestigeCost(state.prestige)
+		if state.coins < cost then
+			return
+		end
+		state.coins = 0
+		state.carriedGrains = 0
+		table.clear(state.carriedPanels)
+		table.clear(state.smeltQueue)
+		state.activeSmelt = nil
+		table.clear(state.conveyorPanels)
+		for key, _ in pairs(state.upgrades) do
+			state.upgrades[key] = 1
+		end
+		state.prestige += 1
+		updatePrestigeBadge(player)
+		pushPlayerStats(player)
+		remotes.SandstormVFX:FireClient(player)
+		remotes.NotifyToast:FireClient(player, string.format("SANDSTORM PRESTIGE [P%d]! Permanent %.1fx Cash!", state.prestige, SaharaService.GetCoinMultiplier(player)))
 	end)
 
 	remotes.ReturnToLobby.OnServerEvent:Connect(function(player: Player)

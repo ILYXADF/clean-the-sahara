@@ -16,6 +16,14 @@ local SaharaConfig = {
 	SHOP_STAND_POS = Vector3.new(12, 0, CENTER_POS.Z + 116),
 	SHOP_PROTECT_RADIUS = 20,
 	PLAYER_REACH_STUDS = 10,
+
+	PRESTIGE_BASE_COST = 1500,
+	PRESTIGE_COST_SCALE = 2.5,
+	PRESTIGE_BONUS_PER_LEVEL = 0.5,
 }
+
+function SaharaConfig.GetPrestigeCost(currentPrestige: number): number
+	return math.round(SaharaConfig.PRESTIGE_BASE_COST * (SaharaConfig.PRESTIGE_COST_SCALE ^ currentPrestige))
+end
 
 return SaharaConfig
