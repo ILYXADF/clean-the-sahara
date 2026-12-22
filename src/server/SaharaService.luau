@@ -28,6 +28,10 @@ type TileData = {
 type PlayerState = {
 	coins: number,
 	carriedGrains: number,
+	carriedGlass: number,
+	furnaceSand: number,
+	furnaceGlass: number,
+	furnaceProgress: number,
 	totalGrains: number,
 	inSahara: boolean,
 	lastScoop: number,
@@ -45,7 +49,6 @@ local totalWorldGrains = 0
 local clearedWorldGrains = 0
 local computedSpawnPos = SaharaConfig.BASECAMP_SPAWN_POS
 local computedShopPos = SaharaConfig.SHOP_STAND_POS
-local computedDepositPos = SaharaConfig.SHOP_STAND_POS + Vector3.new(-7, 0, 0)
 local gridOriginX = 0
 local gridOriginZ = 0
 local nextTileId = 1
@@ -113,6 +116,9 @@ local function pushPlayerStats(player: Player)
 	remotes.PlayerStatsUpdated:FireClient(player, {
 		coins = state.coins,
 		carriedGrains = state.carriedGrains,
+		carriedGlass = state.carriedGlass,
+		furnaceSand = state.furnaceSand,
+		furnaceGlass = state.furnaceGlass,
 		totalGrains = state.totalGrains,
 		inSahara = state.inSahara,
 		upgrades = state.upgrades,
@@ -285,62 +291,158 @@ local function buildShopStand(basecampFolder: Folder, standPos: Vector3)
 	light.Range = 20
 	light.Parent = counter
 
+	-- Upgrade Shop Counter prompt (right side of counter)
+	local upgradePad = makePart({
+		name = "UpgradeCounterPad",
+		size = Vector3.new(2.2, 0.3, 1.4),
+		position = standPos + Vector3.new(2.4, 3.7, 0),
+		color = Color3.fromRGB(245, 198, 72),
+		material = Enum.Material.Neon,
+		canCollide = false,
+		parent = standFolder,
+	})
+
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.Name = "OpenShopPrompt"
 	prompt.KeyboardKeyCode = Enum.KeyCode.E
 	prompt.ActionText = "Open Upgrades"
-	prompt.ObjectText = "Sahara Shop"
+	prompt.ObjectText = "Upgrade Shop"
 	prompt.HoldDuration = 0
-	prompt.MaxActivationDistance = 12
+	prompt.MaxActivationDistance = 10
 	prompt.RequiresLineOfSight = false
-	prompt.Parent = counter
-
-	local function depositCarriedGrains(player: Player, state: PlayerState)
-		if state.carriedGrains > 0 then
-			state.coins += state.carriedGrains
-			state.carriedGrains = 0
-			pushPlayerStats(player)
-		end
-	end
+	prompt.Parent = upgradePad
 
 	prompt.Triggered:Connect(function(player: Player)
 		local state = playerStates[player]
 		if state and state.inSahara then
-			depositCarriedGrains(player, state)
 			remotes.OpenShop:FireClient(player)
 		end
 	end)
 
-	-- Sand Drop-Off Bin right beside the Shop Stand
-	computedDepositPos = standPos + Vector3.new(-7, 0, 0)
-	local bin = makePart({
-		name = "DepositBin",
-		size = Vector3.new(6, 2.2, 6),
-		position = computedDepositPos + Vector3.new(0, 1.1, 0),
-		color = Color3.fromRGB(255, 198, 62),
+	-- Glass Sell Counter (left side of counter)
+	local sellTray = makePart({
+		name = "SellTray",
+		size = Vector3.new(2.4, 0.3, 1.6),
+		position = standPos + Vector3.new(-2.4, 3.7, 0),
+		color = Color3.fromRGB(92, 232, 255),
 		material = Enum.Material.Neon,
+		canCollide = false,
 		parent = standFolder,
 	})
-	local binLight = Instance.new("PointLight")
-	binLight.Color = Color3.fromRGB(255, 212, 95)
-	binLight.Brightness = 2
-	binLight.Range = 18
-	binLight.Parent = bin
+	local sellPrompt = Instance.new("ProximityPrompt")
+	sellPrompt.Name = "SellGlassPrompt"
+	sellPrompt.KeyboardKeyCode = Enum.KeyCode.E
+	sellPrompt.ActionText = "Sell Glass"
+	sellPrompt.ObjectText = "Sell Counter"
+	sellPrompt.HoldDuration = 0
+	sellPrompt.MaxActivationDistance = 10
+	sellPrompt.RequiresLineOfSight = false
+	sellPrompt.Parent = sellTray
 
-	local binBillboard = Instance.new("BillboardGui")
-	binBillboard.Size = UDim2.fromOffset(210, 52)
-	binBillboard.StudsOffset = Vector3.new(0, 4, 0)
-	binBillboard.MaxDistance = 60
-	binBillboard.Parent = bin
-	local binLabel = Instance.new("TextLabel")
-	binLabel.Size = UDim2.fromScale(1, 1)
-	binLabel.BackgroundColor3 = Color3.fromRGB(24, 20, 16)
-	binLabel.BackgroundTransparency = 0.2
-	binLabel.Font = Enum.Font.GothamBlack
-	binLabel.Text = "SAND DROP-OFF (WALK HERE TO SELL)"
-	binLabel.TextColor3 = Color3.fromRGB(255, 224, 128)
-	binLabel.TextScaled = true
-	binLabel.Parent = binBillboard
+	sellPrompt.Triggered:Connect(function(player: Player)
+		local state = playerStates[player]
+		if state and state.inSahara and state.carriedGlass > 0 then
+			local glassPrice = getUpgradeValue(state, "GlassValue")
+			state.coins += state.carriedGlass * glassPrice
+			state.carriedGlass = 0
+			pushPlayerStats(player)
+		end
+	end)
+
+	-- Sahara Furnace beside the Shop Stand
+	local furnacePos = standPos + Vector3.new(-9, 0, 0)
+	local furnaceFolder = Instance.new("Folder")
+	furnaceFolder.Name = "SaharaFurnace"
+	furnaceFolder.Parent = standFolder
+
+	local kilnBase = makePart({
+		name = "KilnBase",
+		size = Vector3.new(5.5, 4.5, 5.5),
+		position = furnacePos + Vector3.new(0, 2.25, 0),
+		color = Color3.fromRGB(72, 62, 56),
+		material = Enum.Material.Slate,
+		parent = furnaceFolder,
+	})
+	makePart({
+		name = "KilnChimney",
+		size = Vector3.new(2.2, 4.0, 2.2),
+		position = furnacePos + Vector3.new(0, 6.5, 0),
+		color = Color3.fromRGB(58, 50, 46),
+		material = Enum.Material.Slate,
+		parent = furnaceFolder,
+	})
+	local fireChamber = makePart({
+		name = "FireChamber",
+		size = Vector3.new(2.6, 2.0, 0.5),
+		position = furnacePos + Vector3.new(0, 1.5, -2.6),
+		color = Color3.fromRGB(255, 118, 36),
+		material = Enum.Material.Neon,
+		canCollide = false,
+		parent = furnaceFolder,
+	})
+	local furnaceLight = Instance.new("PointLight")
+	furnaceLight.Color = Color3.fromRGB(255, 138, 48)
+	furnaceLight.Brightness = 2.5
+	furnaceLight.Range = 22
+	furnaceLight.Parent = fireChamber
+
+	local embers = Instance.new("ParticleEmitter")
+	embers.Color = ColorSequence.new(Color3.fromRGB(255, 160, 45))
+	embers.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.35),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+	embers.Lifetime = NumberRange.new(0.8, 1.4)
+	embers.Rate = 12
+	embers.Speed = NumberRange.new(2, 5)
+	embers.EmissionDirection = Enum.NormalId.Top
+	embers.Parent = fireChamber
+
+	local furnaceBillboard = Instance.new("BillboardGui")
+	furnaceBillboard.Size = UDim2.fromOffset(230, 54)
+	furnaceBillboard.StudsOffset = Vector3.new(0, 7.5, 0)
+	furnaceBillboard.MaxDistance = 65
+	furnaceBillboard.Parent = kilnBase
+	local furnaceLabel = Instance.new("TextLabel")
+	furnaceLabel.Size = UDim2.fromScale(1, 1)
+	furnaceLabel.BackgroundColor3 = Color3.fromRGB(24, 20, 16)
+	furnaceLabel.BackgroundTransparency = 0.2
+	furnaceLabel.Font = Enum.Font.GothamBlack
+	furnaceLabel.Text = "SAHARA FURNACE — [E] SMELT / COLLECT GLASS"
+	furnaceLabel.TextColor3 = Color3.fromRGB(255, 186, 92)
+	furnaceLabel.TextScaled = true
+	furnaceLabel.Parent = furnaceBillboard
+
+	local furnacePrompt = Instance.new("ProximityPrompt")
+	furnacePrompt.Name = "FurnacePrompt"
+	furnacePrompt.KeyboardKeyCode = Enum.KeyCode.E
+	furnacePrompt.ActionText = "Load Sand / Take Glass"
+	furnacePrompt.ObjectText = "Sahara Furnace"
+	furnacePrompt.HoldDuration = 0
+	furnacePrompt.MaxActivationDistance = 12
+	furnacePrompt.RequiresLineOfSight = false
+	furnacePrompt.Parent = kilnBase
+
+	furnacePrompt.Triggered:Connect(function(player: Player)
+		local state = playerStates[player]
+		if not state or not state.inSahara then
+			return
+		end
+		local changed = false
+		if state.furnaceGlass > 0 then
+			state.carriedGlass += state.furnaceGlass
+			state.furnaceGlass = 0
+			changed = true
+		end
+		if state.carriedGrains > 0 then
+			state.furnaceSand += state.carriedGrains
+			state.carriedGrains = 0
+			changed = true
+		end
+		if changed then
+			pushPlayerStats(player)
+		end
+	end)
 end
 
 local function createSandTile(gx: number, gz: number, wx: number, wz: number, height: number, isProtected: boolean, hpOverride: number?): TileData
@@ -571,12 +673,18 @@ function SaharaService.Init()
 			playerStates[player] = {
 				coins = 0,
 				carriedGrains = 0,
+				carriedGlass = 0,
+				furnaceSand = 0,
+				furnaceGlass = 0,
+				furnaceProgress = 0,
 				totalGrains = 0,
 				inSahara = false,
 				lastScoop = 0,
 				upgrades = {
 					GrainsPerScoop = 1,
 					MaxCarry = 1,
+					FurnaceSpeed = 1,
+					GlassValue = 1,
 					ScoopRadius = 1,
 					ScoopCooldown = 1,
 				},
@@ -717,17 +825,20 @@ function SaharaService.Init()
 		pushPlayerStats(player)
 	end)
 
-	-- Auto-deposit carried grains when walking near the Sand Drop-Off Bin
+	-- Furnace smelting loop: converts loaded sand into glass batches
 	task.spawn(function()
 		while true do
-			task.wait(0.25)
+			task.wait(0.2)
 			for player, state in pairs(playerStates) do
-				if state.inSahara and state.carriedGrains > 0 then
-					local char = player.Character
-					local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
-					if hrp and (hrp.Position - computedDepositPos).Magnitude <= 10 then
-						state.coins += state.carriedGrains
-						state.carriedGrains = 0
+				if state.inSahara and state.furnaceSand > 0 then
+					state.furnaceProgress += 0.2
+					local smeltTime = getUpgradeValue(state, "FurnaceSpeed")
+					if state.furnaceProgress >= smeltTime then
+						state.furnaceProgress = 0
+						local batchSize = math.max(5, math.ceil(getUpgradeValue(state, "MaxCarry") * 0.5))
+						local smelted = math.min(state.furnaceSand, batchSize)
+						state.furnaceSand -= smelted
+						state.furnaceGlass += smelted
 						pushPlayerStats(player)
 					end
 				end

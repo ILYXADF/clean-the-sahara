@@ -13,7 +13,7 @@ export type UpgradeDefinition = {
 }
 
 local UpgradeConfig = {
-	ORDER = { "GrainsPerScoop", "MaxCarry", "ScoopRadius", "ScoopCooldown" },
+	ORDER = { "GrainsPerScoop", "MaxCarry", "FurnaceSpeed", "GlassValue", "ScoopRadius", "ScoopCooldown" },
 
 	STATS = {
 		GrainsPerScoop = {
@@ -36,11 +36,36 @@ local UpgradeConfig = {
 			unit = "grains",
 			levels = {
 				{ value = 1, cost = 0 },
-				{ value = 5, cost = 5 },
+				{ value = 5, cost = 6 },
 				{ value = 15, cost = 25 },
 				{ value = 40, cost = 80 },
 				{ value = 100, cost = 240 },
 				{ value = 250, cost = 650 },
+			},
+		},
+		FurnaceSpeed = {
+			key = "FurnaceSpeed",
+			title = "Furnace Speed",
+			unit = "s/batch",
+			levels = {
+				{ value = 2.0, cost = 0 },
+				{ value = 1.4, cost = 15 },
+				{ value = 1.0, cost = 50 },
+				{ value = 0.65, cost = 160 },
+				{ value = 0.35, cost = 450 },
+			},
+		},
+		GlassValue = {
+			key = "GlassValue",
+			title = "Glass Quality",
+			unit = "coins/glass",
+			levels = {
+				{ value = 3, cost = 0 },
+				{ value = 5, cost = 20 },
+				{ value = 8, cost = 65 },
+				{ value = 14, cost = 180 },
+				{ value = 24, cost = 480 },
+				{ value = 40, cost = 1200 },
 			},
 		},
 		ScoopRadius = {

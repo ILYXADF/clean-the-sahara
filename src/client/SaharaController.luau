@@ -25,10 +25,15 @@ function SaharaController.Init()
 	local playerStats = {
 		coins = 0,
 		carriedGrains = 0,
+		carriedGlass = 0,
+		furnaceSand = 0,
+		furnaceGlass = 0,
 		totalGrains = 0,
 		upgrades = {
 			GrainsPerScoop = 1,
 			MaxCarry = 1,
+			FurnaceSpeed = 1,
+			GlassValue = 1,
 			ScoopRadius = 1,
 			ScoopCooldown = 1,
 		},
@@ -52,7 +57,7 @@ function SaharaController.Init()
 	-- Top-center Progress & Stats HUD
 	local hudFrame = Instance.new("Frame")
 	hudFrame.Name = "HudFrame"
-	hudFrame.Size = UDim2.fromOffset(400, 108)
+	hudFrame.Size = UDim2.fromOffset(420, 128)
 	hudFrame.Position = UDim2.new(0.5, 0, 0, 14)
 	hudFrame.AnchorPoint = Vector2.new(0.5, 0)
 	hudFrame.BackgroundColor3 = Color3.fromRGB(26, 22, 18)
@@ -98,36 +103,57 @@ function SaharaController.Init()
 	barFillCorner.Parent = barFill
 
 	local coinsLabel = Instance.new("TextLabel")
-	coinsLabel.Size = UDim2.new(0.5, -16, 0, 24)
+	coinsLabel.Size = UDim2.new(0.34, -10, 0, 22)
 	coinsLabel.Position = UDim2.fromOffset(12, 50)
 	coinsLabel.BackgroundTransparency = 1
 	coinsLabel.Font = Enum.Font.GothamBold
-	coinsLabel.Text = "Sand Coins: 0"
+	coinsLabel.Text = "Coins: 0"
 	coinsLabel.TextColor3 = Color3.fromRGB(128, 242, 168)
 	coinsLabel.TextXAlignment = Enum.TextXAlignment.Left
 	coinsLabel.TextScaled = true
 	coinsLabel.Parent = hudFrame
 
+	local glassLabel = Instance.new("TextLabel")
+	glassLabel.Size = UDim2.new(0.32, -8, 0, 22)
+	glassLabel.Position = UDim2.new(0.34, 4, 0, 50)
+	glassLabel.BackgroundTransparency = 1
+	glassLabel.Font = Enum.Font.GothamBold
+	glassLabel.Text = "Glass: 0"
+	glassLabel.TextColor3 = Color3.fromRGB(115, 232, 255)
+	glassLabel.TextXAlignment = Enum.TextXAlignment.Center
+	glassLabel.TextScaled = true
+	glassLabel.Parent = hudFrame
+
 	local powerLabel = Instance.new("TextLabel")
-	powerLabel.Size = UDim2.new(0.5, -16, 0, 24)
-	powerLabel.Position = UDim2.new(0.5, 4, 0, 50)
+	powerLabel.Size = UDim2.new(0.34, -12, 0, 22)
+	powerLabel.Position = UDim2.new(0.66, 0, 0, 50)
 	powerLabel.BackgroundTransparency = 1
 	powerLabel.Font = Enum.Font.GothamBold
-	powerLabel.Text = "Power: 1 grain/dig"
+	powerLabel.Text = "Power: 1/dig"
 	powerLabel.TextColor3 = Color3.fromRGB(232, 232, 232)
 	powerLabel.TextXAlignment = Enum.TextXAlignment.Right
 	powerLabel.TextScaled = true
 	powerLabel.Parent = hudFrame
 
 	local holdingLabel = Instance.new("TextLabel")
-	holdingLabel.Size = UDim2.new(1, -24, 0, 22)
-	holdingLabel.Position = UDim2.fromOffset(12, 78)
+	holdingLabel.Size = UDim2.new(1, -24, 0, 20)
+	holdingLabel.Position = UDim2.fromOffset(12, 76)
 	holdingLabel.BackgroundTransparency = 1
 	holdingLabel.Font = Enum.Font.GothamBlack
-	holdingLabel.Text = "Holding: 0 / 1 grains"
+	holdingLabel.Text = "Sand: 0 / 1 grains"
 	holdingLabel.TextColor3 = Color3.fromRGB(255, 220, 128)
 	holdingLabel.TextScaled = true
 	holdingLabel.Parent = hudFrame
+
+	local furnaceStatusLabel = Instance.new("TextLabel")
+	furnaceStatusLabel.Size = UDim2.new(1, -24, 0, 20)
+	furnaceStatusLabel.Position = UDim2.fromOffset(12, 99)
+	furnaceStatusLabel.BackgroundTransparency = 1
+	furnaceStatusLabel.Font = Enum.Font.GothamBold
+	furnaceStatusLabel.Text = "Furnace: Idle"
+	furnaceStatusLabel.TextColor3 = Color3.fromRGB(255, 178, 96)
+	furnaceStatusLabel.TextScaled = true
+	furnaceStatusLabel.Parent = hudFrame
 
 	-- Top-left ESC Return hint pill (also clickable on mobile)
 	local escHintBtn = Instance.new("TextButton")
@@ -204,7 +230,7 @@ function SaharaController.Init()
 	-- Shop Stand Upgrades Modal
 	local shopModal = Instance.new("Frame")
 	shopModal.Name = "ShopModal"
-	shopModal.Size = UDim2.fromOffset(420, 424)
+	shopModal.Size = UDim2.fromOffset(440, 440)
 	shopModal.Position = UDim2.fromScale(0.5, 0.5)
 	shopModal.AnchorPoint = Vector2.new(0.5, 0.5)
 	shopModal.BackgroundColor3 = Color3.fromRGB(26, 22, 18)
@@ -259,15 +285,31 @@ function SaharaController.Init()
 	closeCorner.CornerRadius = UDim.new(0, 8)
 	closeCorner.Parent = closeShopBtn
 
+	local scrollFrame = Instance.new("ScrollingFrame")
+	scrollFrame.Size = UDim2.new(1, -24, 1, -86)
+	scrollFrame.Position = UDim2.fromOffset(12, 74)
+	scrollFrame.BackgroundTransparency = 1
+	scrollFrame.BorderSizePixel = 0
+	scrollFrame.ScrollBarThickness = 6
+	scrollFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
+	scrollFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	scrollFrame.ZIndex = 11
+	scrollFrame.Parent = shopModal
+
+	local listLayout = Instance.new("UIListLayout")
+	listLayout.Padding = UDim.new(0, 8)
+	listLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	listLayout.Parent = scrollFrame
+
 	local upgradeRowRefs: { [string]: { info: TextLabel, btn: TextButton } } = {}
 	for idx, key in ipairs(UpgradeConfig.ORDER) do
 		local def = UpgradeConfig.STATS[key]
 		local row = Instance.new("Frame")
-		row.Size = UDim2.new(1, -32, 0, 74)
-		row.Position = UDim2.fromOffset(16, 76 + (idx - 1) * 84)
+		row.LayoutOrder = idx
+		row.Size = UDim2.new(1, -10, 0, 72)
 		row.BackgroundColor3 = Color3.fromRGB(38, 32, 26)
 		row.ZIndex = 11
-		row.Parent = shopModal
+		row.Parent = scrollFrame
 		local rowCorner = Instance.new("UICorner")
 		rowCorner.CornerRadius = UDim.new(0, 10)
 		rowCorner.Parent = row
@@ -436,17 +478,31 @@ function SaharaController.Init()
 	end
 
 	local function refreshHudUI()
-		coinsLabel.Text = string.format("Sand Coins: %d", playerStats.coins)
-		powerLabel.Text = string.format("Power: %d grain/dig", getStatValue("GrainsPerScoop"))
+		coinsLabel.Text = string.format("Coins: %d", playerStats.coins)
+		glassLabel.Text = string.format("Glass: %d", playerStats.carriedGlass)
+		powerLabel.Text = string.format("Power: %d/dig", getStatValue("GrainsPerScoop"))
 		local maxCarry = getStatValue("MaxCarry")
 		if playerStats.carriedGrains >= maxCarry then
-			holdingLabel.Text = string.format("HANDS FULL (%d / %d) — DROP OFF AT SHOP!", playerStats.carriedGrains, maxCarry)
+			holdingLabel.Text = string.format("HANDS FULL (%d / %d) — PUT IN FURNACE!", playerStats.carriedGrains, maxCarry)
 			holdingLabel.TextColor3 = Color3.fromRGB(255, 118, 92)
 			scoopBtn.Text = "HANDS FULL!"
 		else
-			holdingLabel.Text = string.format("Holding: %d / %d grains", playerStats.carriedGrains, maxCarry)
+			holdingLabel.Text = string.format("Sand: %d / %d grains", playerStats.carriedGrains, maxCarry)
 			holdingLabel.TextColor3 = Color3.fromRGB(255, 220, 128)
 			scoopBtn.Text = "[E] SCOOP"
+		end
+		if playerStats.furnaceGlass > 0 and playerStats.furnaceSand > 0 then
+			furnaceStatusLabel.Text = string.format("Furnace: %d Glass Ready [E] | Smelting %d", playerStats.furnaceGlass, playerStats.furnaceSand)
+			furnaceStatusLabel.TextColor3 = Color3.fromRGB(115, 232, 255)
+		elseif playerStats.furnaceGlass > 0 then
+			furnaceStatusLabel.Text = string.format("Furnace: %d Glass Ready! Collect [E]", playerStats.furnaceGlass)
+			furnaceStatusLabel.TextColor3 = Color3.fromRGB(115, 232, 255)
+		elseif playerStats.furnaceSand > 0 then
+			furnaceStatusLabel.Text = string.format("Furnace: Smelting %d sand...", playerStats.furnaceSand)
+			furnaceStatusLabel.TextColor3 = Color3.fromRGB(255, 178, 96)
+		else
+			furnaceStatusLabel.Text = "Furnace: Idle (Load sand with [E])"
+			furnaceStatusLabel.TextColor3 = Color3.fromRGB(190, 178, 158)
 		end
 		if shopModal.Visible then
 			refreshShopUI()
@@ -632,6 +688,9 @@ function SaharaController.Init()
 	remotes.PlayerStatsUpdated.OnClientEvent:Connect(function(payload: { [string]: any })
 		playerStats.coins = payload.coins or 0
 		playerStats.carriedGrains = payload.carriedGrains or 0
+		playerStats.carriedGlass = payload.carriedGlass or 0
+		playerStats.furnaceSand = payload.furnaceSand or 0
+		playerStats.furnaceGlass = payload.furnaceGlass or 0
 		playerStats.totalGrains = payload.totalGrains or 0
 		playerStats.upgrades = payload.upgrades or playerStats.upgrades
 		inSahara = payload.inSahara == true
