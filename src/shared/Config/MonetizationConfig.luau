@@ -27,8 +27,24 @@ export type UtilityPassDef = {
 	desc: string,
 }
 
+export type RobuxBoostDef = {
+	id: string,
+	name: string,
+	maxLevel: number,
+	priceRobux: number,
+	productId: number,
+	desc: string,
+}
+
 local MonetizationConfig = {
 	UTILITY_PASSES = {
+		{
+			id = "vip_pass",
+			name = "VIP Sahara Club",
+			priceRobux = 399,
+			gamePassId = 0,
+			desc = "[VIP] Tag, +50% Cash, +25% Speed & Carry, 2x Luck, +1 Relic Slot",
+		},
 		{
 			id = "sun_umbrella",
 			name = "Sun Umbrella",
@@ -85,6 +101,25 @@ local MonetizationConfig = {
 		{ id = "coins_large", name = "Sahara Vault", coins = 4500, priceRobux = 349, productId = 0 },
 		{ id = "coins_mega", name = "Pharaoh Treasury", coins = 20000, priceRobux = 999, productId = 0 },
 	} :: { CoinPackDef },
+
+	ROBUX_BOOSTS = {
+		{
+			id = "luck_boost",
+			name = "Permanent Luck (+1x)",
+			maxLevel = 5,
+			priceRobux = 79,
+			productId = 0,
+			desc = "+1.0x Rare Glass & Golden Sand Luck forever (Max Lv.5)",
+		},
+		{
+			id = "glass_price_boost",
+			name = "Permanent Glass Price (+35%)",
+			maxLevel = 5,
+			priceRobux = 89,
+			productId = 0,
+			desc = "+35% Glass Sell Coins forever (Max Lv.5)",
+		},
+	} :: { RobuxBoostDef },
 }
 
 function MonetizationConfig.GetUtilityPassById(id: string): UtilityPassDef?
@@ -136,6 +171,24 @@ function MonetizationConfig.GetPackByProductId(productId: number): CoinPackDef?
 	for _, pack in ipairs(MonetizationConfig.COIN_PACKS) do
 		if pack.productId > 0 and pack.productId == productId then
 			return pack
+		end
+	end
+	return nil
+end
+
+function MonetizationConfig.GetBoostById(id: string): RobuxBoostDef?
+	for _, b in ipairs(MonetizationConfig.ROBUX_BOOSTS) do
+		if b.id == id then
+			return b
+		end
+	end
+	return nil
+end
+
+function MonetizationConfig.GetBoostByProductId(productId: number): RobuxBoostDef?
+	for _, b in ipairs(MonetizationConfig.ROBUX_BOOSTS) do
+		if b.productId > 0 and b.productId == productId then
+			return b
 		end
 	end
 	return nil
