@@ -54,6 +54,7 @@ function SaharaController.Init()
 			GrainsPerScoop = 1,
 			MaxCarry = 1,
 			FurnaceSpeed = 1,
+			FurnaceTier = 1,
 			GlassValue = 1,
 			ScoopRadius = 1,
 			ScoopCooldown = 1,
@@ -1347,11 +1348,12 @@ function SaharaController.Init()
 				continue
 			end
 			local tier = GlassConfig.GetTierById(panel.tierId or "Shard")
+			local rarity = GlassConfig.GetRarityById(panel.rarityId or "Common")
 			local part = Instance.new("Part")
 			part.Name = "Panel_" .. tostring(i)
 			part.Size = tier.size
 			part.Position = slot.Position + Vector3.new(0, tier.size.Y * 0.5 + 0.1, 0)
-			part.Color = tier.color
+			part.Color = rarity.color
 			part.Material = Enum.Material.Glass
 			part.Transparency = 0.25
 			part.Anchored = true
@@ -1359,10 +1361,18 @@ function SaharaController.Init()
 			part.CanQuery = false
 			part.Parent = visuals
 
+			if rarity.id ~= "Common" and rarity.id ~= "Uncommon" then
+				local glow = Instance.new("PointLight")
+				glow.Color = rarity.color
+				glow.Brightness = 2
+				glow.Range = 8
+				glow.Parent = part
+			end
+
 			local bb = Instance.new("BillboardGui")
-			bb.Size = UDim2.fromOffset(120, 38)
+			bb.Size = UDim2.fromOffset(140, 42)
 			bb.StudsOffset = Vector3.new(0, 1.5, 0)
-			bb.MaxDistance = 40
+			bb.MaxDistance = 45
 			bb.Parent = part
 
 			local lbl = Instance.new("TextLabel")
@@ -1370,8 +1380,8 @@ function SaharaController.Init()
 			lbl.BackgroundColor3 = Color3.fromRGB(20, 18, 16)
 			lbl.BackgroundTransparency = 0.25
 			lbl.Font = Enum.Font.GothamBold
-			lbl.Text = string.format("%s (%d)\n%dc", tier.name, panel.sand or 1, panel.value or 1)
-			lbl.TextColor3 = Color3.fromRGB(165, 245, 255)
+			lbl.Text = string.format("%s %s\n(%d) %dc", rarity.name, tier.name, panel.sand or 1, panel.value or 1)
+			lbl.TextColor3 = rarity.color
 			lbl.TextScaled = true
 			lbl.Parent = bb
 		end

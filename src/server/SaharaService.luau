@@ -32,6 +32,7 @@ export type GlassPanel = {
 	id: number,
 	sand: number,
 	tierId: string,
+	rarityId: string,
 	value: number,
 }
 
@@ -1259,9 +1260,8 @@ function SaharaService.SetSmeltBoostMultiplier(player: Player, mult: number)
 	if state then
 		state.robuxSmeltMult = math.max(1, mult)
 		if state.activeSmelt then
-			local tier = GlassConfig.GetTierById(state.activeSmelt.tierId)
 			local speedMult = getEffectiveSmeltMult(state)
-			local newDur = tier.meltTime / speedMult
+			local newDur = GlassConfig.GetBaseMeltTime(state.activeSmelt.sand) / speedMult
 			local ratio = math.clamp(state.activeSmelt.elapsed / math.max(0.01, state.activeSmelt.duration), 0, 1)
 			state.activeSmelt.duration = newDur
 			state.activeSmelt.elapsed = ratio * newDur
@@ -1354,6 +1354,7 @@ function SaharaService.Init()
 					GrainsPerScoop = 1,
 					MaxCarry = 1,
 					FurnaceSpeed = 1,
+					FurnaceTier = 1,
 					GlassValue = 1,
 					ScoopRadius = 1,
 					ScoopCooldown = 1,
@@ -1718,7 +1719,7 @@ function SaharaService.Init()
 					local job = table.remove(state.smeltQueue, 1) :: SmeltJob
 					local tier = GlassConfig.GetTierById(job.tierId)
 					local speedMult = getEffectiveSmeltMult(state)
-					local duration = tier.meltTime / speedMult
+					local duration = GlassConfig.GetBaseMeltTime(job.sand) / speedMult
 					state.activeSmelt = {
 						sand = job.sand,
 						tierId = tier.id,
@@ -1731,16 +1732,21 @@ function SaharaService.Init()
 					active.elapsed += 0.2
 					if active.elapsed >= active.duration then
 						local tier = GlassConfig.GetTierById(active.tierId)
+						local rarity = GlassConfig.RollRarity(getUpgradeValue(state, "FurnaceTier"))
 						local basePrice = getUpgradeValue(state, "GlassValue")
-						local panelValue = math.max(1, math.round(active.sand * basePrice * tier.valueMult))
+						local panelValue = math.max(1, math.round(active.sand * basePrice * tier.valueMult * rarity.valueMult))
 						local panelId = state.nextPanelId
 						state.nextPanelId += 1
 						table.insert(state.conveyorPanels, {
 							id = panelId,
 							sand = active.sand,
 							tierId = tier.id,
+							rarityId = rarity.id,
 							value = panelValue,
 						})
+						if rarity.id ~= "Common" and rarity.id ~= "Uncommon" then
+							remotes.NotifyToast:FireClient(player, string.format("RARE GLASS! Forged %s %s worth %dc!", rarity.name, tier.name, panelValue))
+						end
 						state.activeSmelt = nil
 						pushPlayerStats(player)
 					else
