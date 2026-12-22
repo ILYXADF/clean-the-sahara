@@ -1,0 +1,596 @@
+--!strict
+
+local GuiService = game:GetService("GuiService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local SaharaConfig = require(Shared:WaitForChild("Config"):WaitForChild("SaharaConfig"))
+local UpgradeConfig = require(Shared:WaitForChild("Config"):WaitForChild("UpgradeConfig"))
+local Remotes = require(Shared:WaitForChild("Remotes"))
+
+local SaharaController = {}
+
+function SaharaController.Init()
+	local localPlayer = Players.LocalPlayer
+	local playerGui = localPlayer:WaitForChild("PlayerGui")
+	local camera = Workspace.CurrentCamera
+	local remotes = Remotes.Get()
+
+	local inSahara = false
+	local isHolding = false
+	local lastLocalScoop = 0
+	local playerStats = {
+		coins = 0,
+		totalGrains = 0,
+		upgrades = {
+			GrainsPerScoop = 1,
+			ScoopRadius = 1,
+			ScoopCooldown = 1,
+		},
+	}
+
+	local function getStatValue(key: string): number
+		local def = UpgradeConfig.STATS[key]
+		local lvl = playerStats.upgrades[key] or 1
+		local entry = def.levels[lvl] or def.levels[1]
+		return entry.value
+	end
+
+	-- Main ScreenGui
+	local screenGui = Instance.new("ScreenGui")
+	screenGui.Name = "SaharaGui"
+	screenGui.ResetOnSpawn = false
+	screenGui.IgnoreGuiInset = true
+	screenGui.Enabled = false
+	screenGui.Parent = playerGui
+
+	-- Top-center Progress & Stats HUD
+	local hudFrame = Instance.new("Frame")
+	hudFrame.Name = "HudFrame"
+	hudFrame.Size = UDim2.fromOffset(380, 82)
+	hudFrame.Position = UDim2.new(0.5, 0, 0, 14)
+	hudFrame.AnchorPoint = Vector2.new(0.5, 0)
+	hudFrame.BackgroundColor3 = Color3.fromRGB(26, 22, 18)
+	hudFrame.BackgroundTransparency = 0.14
+	hudFrame.Parent = screenGui
+
+	local hudCorner = Instance.new("UICorner")
+	hudCorner.CornerRadius = UDim.new(0, 12)
+	hudCorner.Parent = hudFrame
+
+	local hudStroke = Instance.new("UIStroke")
+	hudStroke.Color = Color3.fromRGB(240, 194, 96)
+	hudStroke.Thickness = 2
+	hudStroke.Parent = hudFrame
+
+	local progressLabel = Instance.new("TextLabel")
+	progressLabel.Size = UDim2.new(1, -24, 0, 24)
+	progressLabel.Position = UDim2.fromOffset(12, 8)
+	progressLabel.BackgroundTransparency = 1
+	progressLabel.Font = Enum.Font.GothamBlack
+	progressLabel.Text = "SAHARA CLEANED: 0.00%"
+	progressLabel.TextColor3 = Color3.fromRGB(255, 228, 145)
+	progressLabel.TextScaled = true
+	progressLabel.Parent = hudFrame
+
+	local barBg = Instance.new("Frame")
+	barBg.Size = UDim2.new(1, -24, 0, 10)
+	barBg.Position = UDim2.fromOffset(12, 34)
+	barBg.BackgroundColor3 = Color3.fromRGB(54, 46, 38)
+	barBg.BorderSizePixel = 0
+	barBg.Parent = hudFrame
+	local barBgCorner = Instance.new("UICorner")
+	barBgCorner.CornerRadius = UDim.new(1, 0)
+	barBgCorner.Parent = barBg
+
+	local barFill = Instance.new("Frame")
+	barFill.Size = UDim2.fromScale(0, 1)
+	barFill.BackgroundColor3 = Color3.fromRGB(255, 198, 72)
+	barFill.BorderSizePixel = 0
+	barFill.Parent = barBg
+	local barFillCorner = Instance.new("UICorner")
+	barFillCorner.CornerRadius = UDim.new(1, 0)
+	barFillCorner.Parent = barFill
+
+	local coinsLabel = Instance.new("TextLabel")
+	coinsLabel.Size = UDim2.new(0.5, -16, 0, 24)
+	coinsLabel.Position = UDim2.fromOffset(12, 50)
+	coinsLabel.BackgroundTransparency = 1
+	coinsLabel.Font = Enum.Font.GothamBold
+	coinsLabel.Text = "Sand Coins: 0"
+	coinsLabel.TextColor3 = Color3.fromRGB(128, 242, 168)
+	coinsLabel.TextXAlignment = Enum.TextXAlignment.Left
+	coinsLabel.TextScaled = true
+	coinsLabel.Parent = hudFrame
+
+	local powerLabel = Instance.new("TextLabel")
+	powerLabel.Size = UDim2.new(0.5, -16, 0, 24)
+	powerLabel.Position = UDim2.new(0.5, 4, 0, 50)
+	powerLabel.BackgroundTransparency = 1
+	powerLabel.Font = Enum.Font.GothamBold
+	powerLabel.Text = "Power: 1 grain/dig"
+	powerLabel.TextColor3 = Color3.fromRGB(232, 232, 232)
+	powerLabel.TextXAlignment = Enum.TextXAlignment.Right
+	powerLabel.TextScaled = true
+	powerLabel.Parent = hudFrame
+
+	-- Top-left ESC Return hint pill (also clickable on mobile)
+	local escHintBtn = Instance.new("TextButton")
+	escHintBtn.Name = "EscHintButton"
+	escHintBtn.Size = UDim2.fromOffset(220, 34)
+	escHintBtn.Position = UDim2.fromOffset(16, 62)
+	escHintBtn.BackgroundColor3 = Color3.fromRGB(26, 22, 18)
+	escHintBtn.BackgroundTransparency = 0.2
+	escHintBtn.Font = Enum.Font.GothamBold
+	escHintBtn.Text = "Press [ESC] to Return to Lobby"
+	escHintBtn.TextColor3 = Color3.fromRGB(235, 224, 196)
+	escHintBtn.TextScaled = true
+	escHintBtn.Parent = screenGui
+
+	local escHintCorner = Instance.new("UICorner")
+	escHintCorner.CornerRadius = UDim.new(0, 8)
+	escHintCorner.Parent = escHintBtn
+	local escHintPad = Instance.new("UIPadding")
+	escHintPad.PaddingLeft = UDim.new(0, 10)
+	escHintPad.PaddingRight = UDim.new(0, 10)
+	escHintPad.Parent = escHintBtn
+
+	-- Reusable Specific Sand Part HP Bar (BillboardGui)
+	local sandHpBar = Instance.new("BillboardGui")
+	sandHpBar.Name = "SandHpBar"
+	sandHpBar.Size = UDim2.fromOffset(180, 48)
+	sandHpBar.StudsOffsetWorldSpace = Vector3.new(0, 3.5, 0)
+	sandHpBar.AlwaysOnTop = true
+	sandHpBar.Enabled = false
+	sandHpBar.Parent = playerGui
+
+	local hpBg = Instance.new("Frame")
+	hpBg.Size = UDim2.fromScale(1, 1)
+	hpBg.BackgroundColor3 = Color3.fromRGB(22, 18, 14)
+	hpBg.BackgroundTransparency = 0.15
+	hpBg.Parent = sandHpBar
+	local hpCorner = Instance.new("UICorner")
+	hpCorner.CornerRadius = UDim.new(0, 8)
+	hpCorner.Parent = hpBg
+	local hpStroke = Instance.new("UIStroke")
+	hpStroke.Color = Color3.fromRGB(245, 200, 95)
+	hpStroke.Thickness = 1.5
+	hpStroke.Parent = hpBg
+
+	local hpText = Instance.new("TextLabel")
+	hpText.Size = UDim2.new(1, -12, 0, 22)
+	hpText.Position = UDim2.fromOffset(6, 4)
+	hpText.BackgroundTransparency = 1
+	hpText.Font = Enum.Font.GothamBold
+	hpText.Text = "Sand: 0 / 0 grains"
+	hpText.TextColor3 = Color3.new(1, 1, 1)
+	hpText.TextScaled = true
+	hpText.Parent = hpBg
+
+	local hpBarTrack = Instance.new("Frame")
+	hpBarTrack.Size = UDim2.new(1, -16, 0, 10)
+	hpBarTrack.Position = UDim2.fromOffset(8, 30)
+	hpBarTrack.BackgroundColor3 = Color3.fromRGB(58, 48, 40)
+	hpBarTrack.BorderSizePixel = 0
+	hpBarTrack.Parent = hpBg
+	local hpTrackCorner = Instance.new("UICorner")
+	hpTrackCorner.CornerRadius = UDim.new(1, 0)
+	hpTrackCorner.Parent = hpBarTrack
+
+	local hpBarFill = Instance.new("Frame")
+	hpBarFill.Size = UDim2.fromScale(1, 1)
+	hpBarFill.BackgroundColor3 = Color3.fromRGB(255, 200, 74)
+	hpBarFill.BorderSizePixel = 0
+	hpBarFill.Parent = hpBarTrack
+	local hpFillCorner = Instance.new("UICorner")
+	hpFillCorner.CornerRadius = UDim.new(1, 0)
+	hpFillCorner.Parent = hpBarFill
+
+	-- Shop Stand Upgrades Modal
+	local shopModal = Instance.new("Frame")
+	shopModal.Name = "ShopModal"
+	shopModal.Size = UDim2.fromOffset(420, 340)
+	shopModal.Position = UDim2.fromScale(0.5, 0.5)
+	shopModal.AnchorPoint = Vector2.new(0.5, 0.5)
+	shopModal.BackgroundColor3 = Color3.fromRGB(26, 22, 18)
+	shopModal.BackgroundTransparency = 0.05
+	shopModal.Visible = false
+	shopModal.ZIndex = 10
+	shopModal.Parent = screenGui
+
+	local shopCorner = Instance.new("UICorner")
+	shopCorner.CornerRadius = UDim.new(0, 14)
+	shopCorner.Parent = shopModal
+	local shopStroke = Instance.new("UIStroke")
+	shopStroke.Color = Color3.fromRGB(245, 198, 92)
+	shopStroke.Thickness = 2
+	shopStroke.Parent = shopModal
+
+	local shopTitle = Instance.new("TextLabel")
+	shopTitle.Size = UDim2.new(1, -60, 0, 34)
+	shopTitle.Position = UDim2.fromOffset(16, 10)
+	shopTitle.BackgroundTransparency = 1
+	shopTitle.Font = Enum.Font.GothamBlack
+	shopTitle.Text = "SAHARA UPGRADE SHOP"
+	shopTitle.TextColor3 = Color3.fromRGB(255, 226, 140)
+	shopTitle.TextXAlignment = Enum.TextXAlignment.Left
+	shopTitle.TextScaled = true
+	shopTitle.ZIndex = 11
+	shopTitle.Parent = shopModal
+
+	local shopCoins = Instance.new("TextLabel")
+	shopCoins.Size = UDim2.new(1, -32, 0, 22)
+	shopCoins.Position = UDim2.fromOffset(16, 44)
+	shopCoins.BackgroundTransparency = 1
+	shopCoins.Font = Enum.Font.GothamBold
+	shopCoins.Text = "Available Sand Coins: 0"
+	shopCoins.TextColor3 = Color3.fromRGB(128, 242, 168)
+	shopCoins.TextXAlignment = Enum.TextXAlignment.Left
+	shopCoins.TextScaled = true
+	shopCoins.ZIndex = 11
+	shopCoins.Parent = shopModal
+
+	local closeShopBtn = Instance.new("TextButton")
+	closeShopBtn.Size = UDim2.fromOffset(34, 34)
+	closeShopBtn.Position = UDim2.new(1, -44, 0, 10)
+	closeShopBtn.BackgroundColor3 = Color3.fromRGB(185, 64, 58)
+	closeShopBtn.Font = Enum.Font.GothamBlack
+	closeShopBtn.Text = "X"
+	closeShopBtn.TextColor3 = Color3.new(1, 1, 1)
+	closeShopBtn.TextScaled = true
+	closeShopBtn.ZIndex = 11
+	closeShopBtn.Parent = shopModal
+	local closeCorner = Instance.new("UICorner")
+	closeCorner.CornerRadius = UDim.new(0, 8)
+	closeCorner.Parent = closeShopBtn
+
+	local upgradeRowRefs: { [string]: { info: TextLabel, btn: TextButton } } = {}
+	for idx, key in ipairs(UpgradeConfig.ORDER) do
+		local def = UpgradeConfig.STATS[key]
+		local row = Instance.new("Frame")
+		row.Size = UDim2.new(1, -32, 0, 74)
+		row.Position = UDim2.fromOffset(16, 76 + (idx - 1) * 84)
+		row.BackgroundColor3 = Color3.fromRGB(38, 32, 26)
+		row.ZIndex = 11
+		row.Parent = shopModal
+		local rowCorner = Instance.new("UICorner")
+		rowCorner.CornerRadius = UDim.new(0, 10)
+		rowCorner.Parent = row
+
+		local rowTitle = Instance.new("TextLabel")
+		rowTitle.Size = UDim2.new(0.62, -12, 0, 26)
+		rowTitle.Position = UDim2.fromOffset(12, 8)
+		rowTitle.BackgroundTransparency = 1
+		rowTitle.Font = Enum.Font.GothamBlack
+		rowTitle.Text = def.title
+		rowTitle.TextColor3 = Color3.fromRGB(255, 232, 165)
+		rowTitle.TextXAlignment = Enum.TextXAlignment.Left
+		rowTitle.TextScaled = true
+		rowTitle.ZIndex = 12
+		rowTitle.Parent = row
+
+		local rowInfo = Instance.new("TextLabel")
+		rowInfo.Size = UDim2.new(0.62, -12, 0, 28)
+		rowInfo.Position = UDim2.fromOffset(12, 38)
+		rowInfo.BackgroundTransparency = 1
+		rowInfo.Font = Enum.Font.GothamMedium
+		rowInfo.Text = ""
+		rowInfo.TextColor3 = Color3.fromRGB(224, 224, 224)
+		rowInfo.TextXAlignment = Enum.TextXAlignment.Left
+		rowInfo.TextScaled = true
+		rowInfo.ZIndex = 12
+		rowInfo.Parent = row
+
+		local buyBtn = Instance.new("TextButton")
+		buyBtn.Size = UDim2.new(0.34, -12, 0, 46)
+		buyBtn.Position = UDim2.new(0.66, 0, 0.5, -23)
+		buyBtn.BackgroundColor3 = Color3.fromRGB(56, 214, 130)
+		buyBtn.Font = Enum.Font.GothamBlack
+		buyBtn.Text = "BUY"
+		buyBtn.TextColor3 = Color3.fromRGB(16, 26, 18)
+		buyBtn.TextScaled = true
+		buyBtn.ZIndex = 12
+		buyBtn.Parent = row
+		local buyCorner = Instance.new("UICorner")
+		buyCorner.CornerRadius = UDim.new(0, 8)
+		buyCorner.Parent = buyBtn
+
+		buyBtn.Activated:Connect(function()
+			remotes.BuyUpgrade:FireServer(key)
+		end)
+
+		upgradeRowRefs[key] = { info = rowInfo, btn = buyBtn }
+	end
+
+	-- Bottom-center Return-to-Lobby Bar (triggered on ESC MenuOpened or hint click)
+	local returnBar = Instance.new("Frame")
+	returnBar.Name = "ReturnToLobbyBar"
+	returnBar.Size = UDim2.fromOffset(340, 68)
+	returnBar.Position = UDim2.new(0.5, 0, 1, -28)
+	returnBar.AnchorPoint = Vector2.new(0.5, 1)
+	returnBar.BackgroundColor3 = Color3.fromRGB(24, 20, 16)
+	returnBar.BackgroundTransparency = 0.08
+	returnBar.Visible = false
+	returnBar.ZIndex = 15
+	returnBar.Parent = screenGui
+
+	local returnCorner = Instance.new("UICorner")
+	returnCorner.CornerRadius = UDim.new(0, 12)
+	returnCorner.Parent = returnBar
+	local returnStroke = Instance.new("UIStroke")
+	returnStroke.Color = Color3.fromRGB(245, 198, 92)
+	returnStroke.Thickness = 2
+	returnStroke.Parent = returnBar
+
+	local returnBtn = Instance.new("TextButton")
+	returnBtn.Size = UDim2.new(0.62, -16, 0, 44)
+	returnBtn.Position = UDim2.fromOffset(12, 12)
+	returnBtn.BackgroundColor3 = Color3.fromRGB(235, 118, 66)
+	returnBtn.Font = Enum.Font.GothamBlack
+	returnBtn.Text = "RETURN TO LOBBY"
+	returnBtn.TextColor3 = Color3.new(1, 1, 1)
+	returnBtn.TextScaled = true
+	returnBtn.ZIndex = 16
+	returnBtn.Parent = returnBar
+	local returnBtnCorner = Instance.new("UICorner")
+	returnBtnCorner.CornerRadius = UDim.new(0, 8)
+	returnBtnCorner.Parent = returnBtn
+
+	local stayBtn = Instance.new("TextButton")
+	stayBtn.Size = UDim2.new(0.38, -16, 0, 44)
+	stayBtn.Position = UDim2.new(0.62, 4, 0, 12)
+	stayBtn.BackgroundColor3 = Color3.fromRGB(70, 62, 54)
+	stayBtn.Font = Enum.Font.GothamBold
+	stayBtn.Text = "Stay"
+	stayBtn.TextColor3 = Color3.new(1, 1, 1)
+	stayBtn.TextScaled = true
+	stayBtn.ZIndex = 16
+	stayBtn.Parent = returnBar
+	local stayBtnCorner = Instance.new("UICorner")
+	stayBtnCorner.CornerRadius = UDim.new(0, 8)
+	stayBtnCorner.Parent = stayBtn
+
+	local function refreshShopUI()
+		shopCoins.Text = string.format("Available Sand Coins: %d", playerStats.coins)
+		for _, key in ipairs(UpgradeConfig.ORDER) do
+			local def = UpgradeConfig.STATS[key]
+			local lvl = playerStats.upgrades[key] or 1
+			local cur = def.levels[lvl]
+			local nxt = def.levels[lvl + 1]
+			local refs = upgradeRowRefs[key]
+			if nxt then
+				refs.info.Text = string.format(
+					"Lv.%d: %s → %s %s",
+					lvl,
+					tostring(cur.value),
+					tostring(nxt.value),
+					def.unit
+				)
+				refs.btn.Text = string.format("BUY (%d)", nxt.cost)
+				local canAfford = playerStats.coins >= nxt.cost
+				refs.btn.Active = canAfford
+				refs.btn.BackgroundColor3 = if canAfford
+					then Color3.fromRGB(56, 214, 130)
+					else Color3.fromRGB(92, 86, 78)
+			else
+				refs.info.Text = string.format("MAX Lv.%d (%s %s)", lvl, tostring(cur.value), def.unit)
+				refs.btn.Text = "MAXED"
+				refs.btn.Active = false
+				refs.btn.BackgroundColor3 = Color3.fromRGB(92, 86, 78)
+			end
+		end
+	end
+
+	local function refreshHudUI()
+		coinsLabel.Text = string.format("Sand Coins: %d", playerStats.coins)
+		powerLabel.Text = string.format("Power: %d grain/dig", getStatValue("GrainsPerScoop"))
+		if shopModal.Visible then
+			refreshShopUI()
+		end
+	end
+
+	-- Sand HP Bar attachment tracking
+	local currentTargetPart: BasePart? = nil
+	local hpConn: RBXScriptConnection? = nil
+	local destroyConn: RBXScriptConnection? = nil
+
+	local function updateHpBarDisplay(part: BasePart)
+		local hp = part:GetAttribute("HP") :: number? or 0
+		local maxHp = part:GetAttribute("MaxHP") :: number? or 1
+		hpText.Text = string.format("Sand: %d / %d grains", math.max(0, hp), math.max(1, maxHp))
+		hpBarFill.Size = UDim2.fromScale(math.clamp(hp / math.max(1, maxHp), 0, 1), 1)
+	end
+
+	local function setTargetPart(part: BasePart?)
+		if currentTargetPart == part then
+			return
+		end
+		if hpConn then
+			hpConn:Disconnect()
+			hpConn = nil
+		end
+		if destroyConn then
+			destroyConn:Disconnect()
+			destroyConn = nil
+		end
+		currentTargetPart = part
+		if part and part:GetAttribute("TileId") ~= nil then
+			sandHpBar.Adornee = part
+			sandHpBar.Enabled = true
+			updateHpBarDisplay(part)
+			hpConn = part:GetAttributeChangedSignal("HP"):Connect(function()
+				updateHpBarDisplay(part)
+			end)
+			destroyConn = part.Destroying:Connect(function()
+				setTargetPart(nil)
+			end)
+		else
+			sandHpBar.Adornee = nil
+			sandHpBar.Enabled = false
+		end
+	end
+
+	local function spawnSandPuff(part: BasePart)
+		local puff = Instance.new("ParticleEmitter")
+		puff.Color = ColorSequence.new(part.Color)
+		puff.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.5),
+			NumberSequenceKeypoint.new(1, 0),
+		})
+		puff.Lifetime = NumberRange.new(0.25, 0.45)
+		puff.Speed = NumberRange.new(6, 12)
+		puff.SpreadAngle = Vector2.new(45, 45)
+		puff.EmissionDirection = Enum.NormalId.Top
+		puff.Enabled = false
+		puff.Parent = part
+		puff:Emit(8)
+		task.delay(0.6, function()
+			if puff.Parent then
+				puff:Destroy()
+			end
+		end)
+	end
+
+	local function raycastSandUnderPointer(): BasePart?
+		if not camera then
+			return nil
+		end
+		local saharaMap = Workspace:FindFirstChild("SaharaMap")
+		local dunes = if saharaMap then saharaMap:FindFirstChild("Dunes") else nil
+		if not dunes then
+			return nil
+		end
+
+		local mousePos = UserInputService:GetMouseLocation()
+		local ray = camera:ViewportPointToRay(mousePos.X, mousePos.Y)
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Include
+		params.FilterDescendantsInstances = { dunes }
+
+		local result = Workspace:Raycast(ray.Origin, ray.Direction * 120, params)
+		if result and result.Instance and result.Instance:IsA("BasePart") then
+			return result.Instance
+		end
+		return nil
+	end
+
+	-- UI Interactions
+	closeShopBtn.Activated:Connect(function()
+		shopModal.Visible = false
+	end)
+
+	escHintBtn.Activated:Connect(function()
+		if inSahara then
+			returnBar.Visible = not returnBar.Visible
+		end
+	end)
+
+	stayBtn.Activated:Connect(function()
+		returnBar.Visible = false
+	end)
+
+	returnBtn.Activated:Connect(function()
+		returnBar.Visible = false
+		shopModal.Visible = false
+		remotes.ReturnToLobby:FireServer()
+	end)
+
+	GuiService.MenuOpened:Connect(function()
+		if inSahara then
+			returnBar.Visible = true
+		end
+	end)
+
+	-- Input listeners
+	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
+		if gameProcessed or not inSahara then
+			return
+		end
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			isHolding = true
+		end
+	end)
+
+	UserInputService.InputEnded:Connect(function(input: InputObject)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			isHolding = false
+		end
+	end)
+
+	-- Remote listeners
+	remotes.OpenShop.OnClientEvent:Connect(function()
+		if not inSahara then
+			return
+		end
+		refreshShopUI()
+		shopModal.Visible = true
+	end)
+
+	remotes.PlayerStatsUpdated.OnClientEvent:Connect(function(payload: { [string]: any })
+		playerStats.coins = payload.coins or 0
+		playerStats.totalGrains = payload.totalGrains or 0
+		playerStats.upgrades = payload.upgrades or playerStats.upgrades
+		inSahara = payload.inSahara == true
+		screenGui.Enabled = inSahara
+		if not inSahara then
+			isHolding = false
+			shopModal.Visible = false
+			returnBar.Visible = false
+			setTargetPart(nil)
+		else
+			refreshHudUI()
+		end
+	end)
+
+	remotes.SaharaProgressUpdated.OnClientEvent:Connect(function(payload: { [string]: any })
+		local pct = payload.percent or 0
+		progressLabel.Text = string.format("SAHARA CLEANED: %.2f%%", pct)
+		barFill.Size = UDim2.fromScale(math.clamp(pct / 100, 0, 1), 1)
+	end)
+
+	-- Frame loop: update Sand HP Bar hover + hold-to-dig + auto-close shop when walking away
+	RunService.RenderStepped:Connect(function()
+		if not inSahara then
+			return
+		end
+
+		if shopModal.Visible then
+			local char = localPlayer.Character
+			local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+			if not hrp or (hrp.Position - SaharaConfig.SHOP_STAND_POS).Magnitude > 18 then
+				shopModal.Visible = false
+			end
+		end
+
+		local hitPart = raycastSandUnderPointer()
+		setTargetPart(hitPart)
+
+		if isHolding and hitPart and not shopModal.Visible then
+			local now = os.clock()
+			local cooldown = getStatValue("ScoopCooldown")
+			if now - lastLocalScoop >= cooldown then
+				local tileId = hitPart:GetAttribute("TileId")
+				if typeof(tileId) == "number" then
+					local char = localPlayer.Character
+					local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+					if hrp then
+						local dx = hrp.Position.X - hitPart.Position.X
+						local dz = hrp.Position.Z - hitPart.Position.Z
+						local radius = getStatValue("ScoopRadius")
+						if math.sqrt(dx * dx + dz * dz) <= (SaharaConfig.PLAYER_REACH_STUDS + radius) then
+							lastLocalScoop = now
+							spawnSandPuff(hitPart)
+							remotes.ScoopSand:FireServer(tileId)
+						end
+					end
+				end
+			end
+		end
+	end)
+end
+
+return SaharaController

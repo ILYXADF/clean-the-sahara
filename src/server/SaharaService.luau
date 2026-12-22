@@ -1,0 +1,511 @@
+--!strict
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local LobbyConfig = require(Shared:WaitForChild("Config"):WaitForChild("LobbyConfig"))
+local SaharaConfig = require(Shared:WaitForChild("Config"):WaitForChild("SaharaConfig"))
+local UpgradeConfig = require(Shared:WaitForChild("Config"):WaitForChild("UpgradeConfig"))
+local Remotes = require(Shared:WaitForChild("Remotes"))
+
+type TileData = {
+	id: number,
+	part: Part,
+	hp: number,
+	maxHp: number,
+	origHeight: number,
+	pos: Vector3,
+}
+
+type PlayerState = {
+	coins: number,
+	totalGrains: number,
+	inSahara: boolean,
+	lastScoop: number,
+	upgrades: { [string]: number },
+}
+
+local SaharaService = {}
+
+local remotes: Remotes.RemoteMap
+local tilesById: { [number]: TileData } = {}
+local playerStates: { [Player]: PlayerState } = {}
+local totalWorldGrains = 0
+local clearedWorldGrains = 0
+
+local function makePart(props: {
+	name: string,
+	size: Vector3,
+	position: Vector3,
+	color: Color3,
+	material: Enum.Material?,
+	canCollide: boolean?,
+	parent: Instance,
+}): Part
+	local part = Instance.new("Part")
+	part.Name = props.name
+	part.Size = props.size
+	part.Position = props.position
+	part.Color = props.color
+	part.Material = props.material or Enum.Material.SmoothPlastic
+	part.Anchored = true
+	part.CanCollide = if props.canCollide ~= nil then props.canCollide else true
+	part.TopSurface = Enum.SurfaceType.Smooth
+	part.BottomSurface = Enum.SurfaceType.Smooth
+	part.Parent = props.parent
+	return part
+end
+
+local function getUpgradeValue(state: PlayerState, key: string): number
+	local def = UpgradeConfig.STATS[key]
+	local level = state.upgrades[key] or 1
+	local entry = def.levels[level] or def.levels[1]
+	return entry.value
+end
+
+local function pushPlayerStats(player: Player)
+	local state = playerStates[player]
+	if not state then
+		return
+	end
+	remotes.PlayerStatsUpdated:FireClient(player, {
+		coins = state.coins,
+		totalGrains = state.totalGrains,
+		inSahara = state.inSahara,
+		upgrades = state.upgrades,
+	})
+end
+
+local function pushSaharaProgress(targetPlayer: Player?)
+	local percent = if totalWorldGrains > 0 then (clearedWorldGrains / totalWorldGrains) * 100 else 0
+	local payload = {
+		clearedGrains = clearedWorldGrains,
+		totalGrains = totalWorldGrains,
+		percent = percent,
+	}
+	if targetPlayer then
+		remotes.SaharaProgressUpdated:FireClient(targetPlayer, payload)
+	else
+		remotes.SaharaProgressUpdated:FireAllClients(payload)
+	end
+end
+
+local function computeDuneHeight(gx: number, gz: number, worldX: number, worldZ: number): number
+	local nx = gx * 0.14
+	local nz = gz * 0.14
+	local n1 = math.noise(nx, nz, 1.7) -- roughly -0.5 .. 0.5
+	local n2 = math.noise(nx * 2.1, nz * 2.1, 4.3) * 0.4
+	local ridge = math.sin(gx * 0.28 + gz * 0.18) * 0.25
+	local normalized = math.clamp((n1 + n2 + ridge + 0.55) / 1.1, 0, 1)
+	local height = SaharaConfig.MIN_DUNE_HEIGHT
+		+ normalized * (SaharaConfig.MAX_DUNE_HEIGHT - SaharaConfig.MIN_DUNE_HEIGHT)
+
+	-- Gently taper dunes near Basecamp so there is no awkward wall right against the deck
+	local dx = worldX - SaharaConfig.BASECAMP_POS.X
+	local dz = worldZ - SaharaConfig.BASECAMP_POS.Z
+	local dist = math.sqrt(dx * dx + dz * dz)
+	if dist < SaharaConfig.BASECAMP_CLEAR_RADIUS + 18 then
+		local t = math.clamp((dist - SaharaConfig.BASECAMP_CLEAR_RADIUS) / 18, 0, 1)
+		height = SaharaConfig.MIN_DUNE_HEIGHT + (height - SaharaConfig.MIN_DUNE_HEIGHT) * t
+	end
+
+	return height
+end
+
+local function buildShopStand(basecampFolder: Folder)
+	local standPos = SaharaConfig.SHOP_STAND_POS
+	local standFolder = Instance.new("Folder")
+	standFolder.Name = "ShopStand"
+	standFolder.Parent = basecampFolder
+
+	-- Wooden counter
+	local counter = makePart({
+		name = "Counter",
+		size = Vector3.new(8, 3.2, 4),
+		position = standPos + Vector3.new(0, 1.6, 0),
+		color = Color3.fromRGB(132, 86, 48),
+		material = Enum.Material.WoodPlanks,
+		parent = standFolder,
+	})
+
+	-- Countertop trim
+	makePart({
+		name = "CounterTop",
+		size = Vector3.new(8.6, 0.4, 4.6),
+		position = standPos + Vector3.new(0, 3.4, 0),
+		color = Color3.fromRGB(178, 128, 76),
+		material = Enum.Material.Wood,
+		parent = standFolder,
+	})
+
+	-- 4 support posts
+	local postOffsets = {
+		Vector3.new(-3.6, 5.2, -1.6),
+		Vector3.new(3.6, 5.2, -1.6),
+		Vector3.new(-3.6, 5.2, 1.6),
+		Vector3.new(3.6, 5.2, 1.6),
+	}
+	for i, offset in ipairs(postOffsets) do
+		makePart({
+			name = "Post_" .. tostring(i),
+			size = Vector3.new(0.5, 7, 0.5),
+			position = standPos + offset,
+			color = Color3.fromRGB(110, 72, 40),
+			material = Enum.Material.Wood,
+			parent = standFolder,
+		})
+	end
+
+	-- Striped canopy roof
+	local stripeColors = {
+		Color3.fromRGB(230, 88, 62),
+		Color3.fromRGB(250, 240, 215),
+		Color3.fromRGB(230, 88, 62),
+		Color3.fromRGB(250, 240, 215),
+	}
+	for i, col in ipairs(stripeColors) do
+		local xOff = -3.15 + (i - 1) * 2.1
+		makePart({
+			name = "Canopy_" .. tostring(i),
+			size = Vector3.new(2.1, 0.45, 5.4),
+			position = standPos + Vector3.new(xOff, 8.9, 0),
+			color = col,
+			material = Enum.Material.Fabric,
+			parent = standFolder,
+		})
+	end
+
+	-- Sign facing south/north on the canopy front
+	local signPart = makePart({
+		name = "ShopSign",
+		size = Vector3.new(7.6, 1.6, 0.3),
+		position = standPos + Vector3.new(0, 7.6, -1.8),
+		color = Color3.fromRGB(44, 34, 24),
+		material = Enum.Material.Wood,
+		parent = standFolder,
+	})
+	for _, face in ipairs({ Enum.NormalId.Front, Enum.NormalId.Back }) do
+		local gui = Instance.new("SurfaceGui")
+		gui.Face = face
+		gui.Parent = signPart
+		local label = Instance.new("TextLabel")
+		label.Size = UDim2.fromScale(1, 1)
+		label.BackgroundTransparency = 1
+		label.Font = Enum.Font.GothamBlack
+		label.Text = "UPGRADE SHOP — PRESS [E]"
+		label.TextColor3 = Color3.fromRGB(255, 224, 128)
+		label.TextScaled = true
+		label.Parent = gui
+	end
+
+	local light = Instance.new("PointLight")
+	light.Color = Color3.fromRGB(255, 218, 130)
+	light.Brightness = 2
+	light.Range = 20
+	light.Parent = counter
+
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "OpenShopPrompt"
+	prompt.KeyboardKeyCode = Enum.KeyCode.E
+	prompt.ActionText = "Open Upgrades"
+	prompt.ObjectText = "Sahara Shop"
+	prompt.HoldDuration = 0
+	prompt.MaxActivationDistance = 12
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = counter
+
+	prompt.Triggered:Connect(function(player: Player)
+		local state = playerStates[player]
+		if state and state.inSahara then
+			remotes.OpenShop:FireClient(player)
+		end
+	end)
+end
+
+local function buildSaharaWorld()
+	local existingMap = Workspace:FindFirstChild("SaharaMap")
+	if existingMap then
+		existingMap:Destroy()
+	end
+	local existingPlaceholder = Workspace:FindFirstChild("SaharaPlaceholder")
+	if existingPlaceholder then
+		existingPlaceholder:Destroy()
+	end
+
+	local mapFolder = Instance.new("Folder")
+	mapFolder.Name = "SaharaMap"
+	mapFolder.Parent = Workspace
+
+	local center = SaharaConfig.CENTER_POS
+	local spanX = SaharaConfig.GRID_X * SaharaConfig.TILE_SIZE
+	local spanZ = SaharaConfig.GRID_Z * SaharaConfig.TILE_SIZE
+
+	-- Desert bedrock floor (top surface at Y = 0)
+	makePart({
+		name = "DesertBedrock",
+		size = Vector3.new(spanX + 20, 4, spanZ + 20),
+		position = center - Vector3.new(0, 2, 0),
+		color = Color3.fromRGB(110, 96, 80),
+		material = Enum.Material.Slate,
+		parent = mapFolder,
+	})
+
+	-- Low sandstone boundary walls around the 240x240 desert
+	local wallColor = Color3.fromRGB(186, 146, 94)
+	local halfX = spanX * 0.5 + 10
+	local halfZ = spanZ * 0.5 + 10
+	makePart({ name = "WallN", size = Vector3.new(spanX + 22, 8, 2), position = center + Vector3.new(0, 4, -halfZ), color = wallColor, material = Enum.Material.Sandstone, parent = mapFolder })
+	makePart({ name = "WallS", size = Vector3.new(spanX + 22, 8, 2), position = center + Vector3.new(0, 4, halfZ), color = wallColor, material = Enum.Material.Sandstone, parent = mapFolder })
+	makePart({ name = "WallW", size = Vector3.new(2, 8, spanZ + 22), position = center + Vector3.new(-halfX, 4, 0), color = wallColor, material = Enum.Material.Sandstone, parent = mapFolder })
+	makePart({ name = "WallE", size = Vector3.new(2, 8, spanZ + 22), position = center + Vector3.new(halfX, 4, 0), color = wallColor, material = Enum.Material.Sandstone, parent = mapFolder })
+
+	-- Basecamp wooden deck + Shop Stand
+	local basecampFolder = Instance.new("Folder")
+	basecampFolder.Name = "Basecamp"
+	basecampFolder.Parent = mapFolder
+
+	makePart({
+		name = "BasecampDeck",
+		size = Vector3.new(36, 1, 22),
+		position = SaharaConfig.BASECAMP_POS,
+		color = Color3.fromRGB(164, 122, 76),
+		material = Enum.Material.WoodPlanks,
+		parent = basecampFolder,
+	})
+	buildShopStand(basecampFolder)
+
+	-- Rolling Dunes Grid
+	local dunesFolder = Instance.new("Folder")
+	dunesFolder.Name = "Dunes"
+	dunesFolder.Parent = mapFolder
+
+	table.clear(tilesById)
+	totalWorldGrains = 0
+	clearedWorldGrains = 0
+
+	local startX = center.X - spanX * 0.5 + SaharaConfig.TILE_SIZE * 0.5
+	local startZ = center.Z - spanZ * 0.5 + SaharaConfig.TILE_SIZE * 0.5
+	local nextId = 1
+
+	for gx = 0, SaharaConfig.GRID_X - 1 do
+		for gz = 0, SaharaConfig.GRID_Z - 1 do
+			local wx = startX + gx * SaharaConfig.TILE_SIZE
+			local wz = startZ + gz * SaharaConfig.TILE_SIZE
+
+			local dx = wx - SaharaConfig.BASECAMP_POS.X
+			local dz = wz - SaharaConfig.BASECAMP_POS.Z
+			if math.sqrt(dx * dx + dz * dz) < SaharaConfig.BASECAMP_CLEAR_RADIUS then
+				continue
+			end
+
+			local height = computeDuneHeight(gx, gz, wx, wz)
+			local hp = math.max(1, math.round(height * SaharaConfig.GRAINS_PER_STUD))
+			local heightRatio = math.clamp(
+				(height - SaharaConfig.MIN_DUNE_HEIGHT)
+					/ (SaharaConfig.MAX_DUNE_HEIGHT - SaharaConfig.MIN_DUNE_HEIGHT),
+				0,
+				1
+			)
+			-- Warm golden sand palette: darker in valleys, sun-bleached on dune crests
+			local sandColor = Color3.fromRGB(
+				math.round(224 + heightRatio * 24),
+				math.round(186 + heightRatio * 26),
+				math.round(104 + heightRatio * 22)
+			)
+
+			local pos = Vector3.new(wx, height * 0.5, wz)
+			local part = makePart({
+				name = "SandTile_" .. tostring(nextId),
+				size = Vector3.new(SaharaConfig.TILE_SIZE, height, SaharaConfig.TILE_SIZE),
+				position = pos,
+				color = sandColor,
+				material = Enum.Material.Sand,
+				parent = dunesFolder,
+			})
+			part:SetAttribute("TileId", nextId)
+			part:SetAttribute("HP", hp)
+			part:SetAttribute("MaxHP", hp)
+			part:SetAttribute("OrigHeight", height)
+
+			tilesById[nextId] = {
+				id = nextId,
+				part = part,
+				hp = hp,
+				maxHp = hp,
+				origHeight = height,
+				pos = pos,
+			}
+			totalWorldGrains += hp
+			nextId += 1
+		end
+	end
+end
+
+local function applyDamageToTile(tile: TileData, damage: number): number
+	if tile.hp <= 0 then
+		return 0
+	end
+	local taken = math.min(tile.hp, damage)
+	tile.hp -= taken
+	clearedWorldGrains += taken
+
+	if tile.hp <= 0 then
+		tilesById[tile.id] = nil
+		tile.part:Destroy()
+	else
+		local ratio = tile.hp / tile.maxHp
+		local newHeight = math.max(0.35, tile.origHeight * ratio)
+		tile.part.Size = Vector3.new(SaharaConfig.TILE_SIZE, newHeight, SaharaConfig.TILE_SIZE)
+		tile.part.Position = Vector3.new(tile.pos.X, newHeight * 0.5, tile.pos.Z)
+		tile.part:SetAttribute("HP", tile.hp)
+	end
+
+	return taken
+end
+
+function SaharaService.SetPlayerInSahara(player: Player, isInSahara: boolean)
+	local state = playerStates[player]
+	if not state then
+		return
+	end
+	state.inSahara = isInSahara
+	pushPlayerStats(player)
+	pushSaharaProgress(player)
+end
+
+function SaharaService.Init()
+	remotes = Remotes.Get()
+	buildSaharaWorld()
+
+	local function initPlayer(player: Player)
+		if not playerStates[player] then
+			playerStates[player] = {
+				coins = 0,
+				totalGrains = 0,
+				inSahara = false,
+				lastScoop = 0,
+				upgrades = {
+					GrainsPerScoop = 1,
+					ScoopRadius = 1,
+					ScoopCooldown = 1,
+				},
+			}
+		end
+		task.defer(function()
+			pushPlayerStats(player)
+			pushSaharaProgress(player)
+		end)
+	end
+
+	for _, p in ipairs(Players:GetPlayers()) do
+		initPlayer(p)
+	end
+	Players.PlayerAdded:Connect(initPlayer)
+	Players.PlayerRemoving:Connect(function(player: Player)
+		playerStates[player] = nil
+	end)
+
+	remotes.ScoopSand.OnServerEvent:Connect(function(player: Player, tileId: any)
+		if typeof(tileId) ~= "number" then
+			return
+		end
+		local state = playerStates[player]
+		if not state or not state.inSahara then
+			return
+		end
+
+		local cooldown = getUpgradeValue(state, "ScoopCooldown")
+		local now = os.clock()
+		if now - state.lastScoop < (cooldown - 0.03) then
+			return
+		end
+
+		local character = player.Character
+		local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+		local hrp = if character then character:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+		if not humanoid or humanoid.Health <= 0 or not hrp then
+			return
+		end
+
+		local target = tilesById[tileId]
+		if not target or target.hp <= 0 then
+			return
+		end
+
+		local radius = getUpgradeValue(state, "ScoopRadius")
+		local dx = hrp.Position.X - target.pos.X
+		local dz = hrp.Position.Z - target.pos.Z
+		local distXZ = math.sqrt(dx * dx + dz * dz)
+		if distXZ > (SaharaConfig.PLAYER_REACH_STUDS + radius) then
+			return
+		end
+
+		state.lastScoop = now
+		local power = getUpgradeValue(state, "GrainsPerScoop")
+		local totalTaken = applyDamageToTile(target, power)
+
+		if radius > 0 then
+			local targetX = target.pos.X
+			local targetZ = target.pos.Z
+			local rSq = radius * radius
+			local neighbors: { TileData } = {}
+			for _, other in pairs(tilesById) do
+				if other.id ~= target.id and other.hp > 0 then
+					local ox = other.pos.X - targetX
+					local oz = other.pos.Z - targetZ
+					if (ox * ox + oz * oz) <= rSq then
+						table.insert(neighbors, other)
+					end
+				end
+			end
+			for _, other in ipairs(neighbors) do
+				totalTaken += applyDamageToTile(other, power)
+			end
+		end
+
+		if totalTaken > 0 then
+			state.coins += totalTaken
+			state.totalGrains += totalTaken
+			pushPlayerStats(player)
+			pushSaharaProgress(nil)
+		end
+	end)
+
+	remotes.BuyUpgrade.OnServerEvent:Connect(function(player: Player, key: any)
+		if typeof(key) ~= "string" then
+			return
+		end
+		local state = playerStates[player]
+		local def = UpgradeConfig.STATS[key]
+		if not state or not state.inSahara or not def then
+			return
+		end
+
+		local currentLevel = state.upgrades[key] or 1
+		local nextEntry = def.levels[currentLevel + 1]
+		if not nextEntry or state.coins < nextEntry.cost then
+			return
+		end
+
+		state.coins -= nextEntry.cost
+		state.upgrades[key] = currentLevel + 1
+		pushPlayerStats(player)
+	end)
+
+	remotes.ReturnToLobby.OnServerEvent:Connect(function(player: Player)
+		local state = playerStates[player]
+		if not state or not state.inSahara then
+			return
+		end
+		state.inSahara = false
+		local char = player.Character
+		if char then
+			char:PivotTo(CFrame.new(LobbyConfig.LOBBY_SPAWN_POS))
+		end
+		pushPlayerStats(player)
+	end)
+end
+
+return SaharaService
