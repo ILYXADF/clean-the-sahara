@@ -3,6 +3,7 @@
 export type UpgradeLevel = {
 	value: number,
 	cost: number,
+	label: string?,
 }
 
 export type UpgradeDefinition = {
@@ -18,29 +19,33 @@ local UpgradeConfig = {
 	STATS = {
 		GrainsPerScoop = {
 			key = "GrainsPerScoop",
-			title = "Scoop Power",
+			title = "Scoop Tool",
 			unit = "grains/dig",
 			levels = {
-				{ value = 1, cost = 0 },
-				{ value = 3, cost = 10 },
-				{ value = 8, cost = 38 },
-				{ value = 20, cost = 115 },
-				{ value = 50, cost = 320 },
-				{ value = 120, cost = 850 },
-				{ value = 300, cost = 2200 },
+				{ value = 1, cost = 0, label = "Bare Hands" },
+				{ value = 3, cost = 10, label = "Sandbox Shovel" },
+				{ value = 8, cost = 38, label = "Metal Scoop" },
+				{ value = 18, cost = 110, label = "Garden Trowel" },
+				{ value = 42, cost = 300, label = "Desert Shovel" },
+				{ value = 95, cost = 780, label = "Wide Sand Pusher" },
+				{ value = 220, cost = 1950, label = "Handheld Mini-Vac" },
+				{ value = 520, cost = 4800, label = "Backpack Turbo Vac" },
+				{ value = 1250, cost = 12000, label = "Industrial Dune Vacuum" },
 			},
 		},
 		MaxCarry = {
 			key = "MaxCarry",
-			title = "Carry Capacity",
+			title = "Carry Container",
 			unit = "grains",
 			levels = {
-				{ value = 1, cost = 0 },
-				{ value = 5, cost = 6 },
-				{ value = 15, cost = 28 },
-				{ value = 40, cost = 95 },
-				{ value = 100, cost = 280 },
-				{ value = 250, cost = 780 },
+				{ value = 1, cost = 0, label = "Bare Hands" },
+				{ value = 8, cost = 8, label = "Small Bucket" },
+				{ value = 25, cost = 35, label = "Steel Bucket" },
+				{ value = 65, cost = 120, label = "Sand Sack" },
+				{ value = 160, cost = 360, label = "Double Sand Sack" },
+				{ value = 400, cost = 1050, label = "Roller Cart (5 Sacks)" },
+				{ value = 1000, cost = 2900, label = "Turbo Roller (5 XL Sacks)" },
+				{ value = 2500, cost = 7800, label = "Mega Roller (5 Jumbo Sacks)" },
 			},
 		},
 		FurnaceSpeed = {

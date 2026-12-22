@@ -85,6 +85,8 @@ local totalWorldGrains = 0
 local clearedWorldGrains = 0
 local computedSpawnPos = SaharaConfig.BASECAMP_SPAWN_POS
 local computedShopPos = SaharaConfig.SHOP_STAND_POS
+local computedDepositPos = SaharaConfig.SHOP_STAND_POS + Vector3.new(-16.5, 0, -6.5)
+local DEPOSIT_ZONE_RADIUS = 7
 local gridOriginX = 0
 local gridOriginZ = 0
 local nextTileId = 1
@@ -143,6 +145,13 @@ local function getUpgradeValue(state: PlayerState, key: string): number
 	local level = state.upgrades[key] or 1
 	local entry = def.levels[level] or def.levels[1]
 	return entry.value
+end
+
+local function getUpgradeLabel(state: PlayerState, key: string): string
+	local def = UpgradeConfig.STATS[key]
+	local level = state.upgrades[key] or 1
+	local entry = def.levels[level] or def.levels[1]
+	return entry.label or tostring(entry.value)
 end
 
 local function getRobuxSmeltMult(state: PlayerState): number
@@ -394,26 +403,115 @@ local function updateEquippedTool(player: Player)
 	end
 
 	if lvl == 2 then
-		-- Teaspoon
-		addWeldedPart(Vector3.new(0.15, 0.15, 1.3), CFrame.new(0, -0.2, -0.5), Color3.fromRGB(205, 210, 218), Enum.Material.Metal)
-		addWeldedPart(Vector3.new(0.4, 0.12, 0.45), CFrame.new(0, -0.2, -1.25), Color3.fromRGB(220, 226, 232), Enum.Material.Metal)
+		-- Sandbox Shovel
+		addWeldedPart(Vector3.new(0.18, 0.18, 1.4), CFrame.new(0, -0.2, -0.55), Color3.fromRGB(235, 92, 72), Enum.Material.Plastic)
+		addWeldedPart(Vector3.new(0.55, 0.12, 0.65), CFrame.new(0, -0.2, -1.35), Color3.fromRGB(245, 204, 68), Enum.Material.Plastic)
 	elseif lvl == 3 then
-		-- Trowel
-		addWeldedPart(Vector3.new(0.22, 0.22, 0.8), CFrame.new(0, -0.2, -0.35), Color3.fromRGB(132, 86, 48), Enum.Material.Wood)
-		addWeldedPart(Vector3.new(0.65, 0.1, 0.9), CFrame.new(0, -0.2, -1.1), Color3.fromRGB(175, 182, 190), Enum.Material.Metal)
+		-- Metal Scoop
+		addWeldedPart(Vector3.new(0.18, 0.18, 1.5), CFrame.new(0, -0.2, -0.6), Color3.fromRGB(190, 196, 204), Enum.Material.Metal)
+		addWeldedPart(Vector3.new(0.65, 0.14, 0.75), CFrame.new(0, -0.2, -1.45), Color3.fromRGB(210, 216, 224), Enum.Material.Metal)
 	elseif lvl == 4 then
-		-- Shovel
-		addWeldedPart(Vector3.new(0.22, 0.22, 2.8), CFrame.new(0, -0.2, -1.1), Color3.fromRGB(142, 92, 52), Enum.Material.Wood)
-		addWeldedPart(Vector3.new(1.0, 0.12, 1.1), CFrame.new(0, -0.2, -2.7), Color3.fromRGB(185, 192, 200), Enum.Material.Metal)
+		-- Garden Trowel
+		addWeldedPart(Vector3.new(0.22, 0.22, 0.9), CFrame.new(0, -0.2, -0.4), Color3.fromRGB(132, 86, 48), Enum.Material.Wood)
+		addWeldedPart(Vector3.new(0.75, 0.12, 1.0), CFrame.new(0, -0.2, -1.2), Color3.fromRGB(175, 182, 190), Enum.Material.Metal)
 	elseif lvl == 5 then
-		-- Heavy Gold-Trimmed Scoop
-		addWeldedPart(Vector3.new(0.26, 0.26, 3.0), CFrame.new(0, -0.2, -1.2), Color3.fromRGB(60, 64, 72), Enum.Material.Metal)
-		addWeldedPart(Vector3.new(1.4, 0.22, 1.3), CFrame.new(0, -0.2, -2.9), Color3.fromRGB(245, 198, 72), Enum.Material.Metal)
+		-- Desert Shovel
+		addWeldedPart(Vector3.new(0.22, 0.22, 2.8), CFrame.new(0, -0.2, -1.1), Color3.fromRGB(142, 92, 52), Enum.Material.Wood)
+		addWeldedPart(Vector3.new(1.1, 0.14, 1.2), CFrame.new(0, -0.2, -2.7), Color3.fromRGB(224, 178, 72), Enum.Material.Metal)
+	elseif lvl == 6 then
+		-- Wide Sand Pusher
+		addWeldedPart(Vector3.new(0.24, 0.24, 3.0), CFrame.new(0, -0.2, -1.2), Color3.fromRGB(64, 68, 76), Enum.Material.Metal)
+		addWeldedPart(Vector3.new(2.2, 0.45, 0.35), CFrame.new(0, -0.2, -2.85), Color3.fromRGB(245, 168, 56), Enum.Material.Metal)
+	elseif lvl == 7 then
+		-- Handheld Mini-Vac
+		addWeldedPart(Vector3.new(0.55, 0.55, 1.5), CFrame.new(0, -0.15, -0.8), Color3.fromRGB(58, 152, 235), Enum.Material.Plastic)
+		addWeldedPart(Vector3.new(0.32, 0.32, 1.2), CFrame.new(0, -0.15, -1.9), Color3.fromRGB(82, 86, 94), Enum.Material.Metal)
+		addWeldedPart(Vector3.new(0.65, 0.65, 0.25), CFrame.new(0, -0.15, -2.55), Color3.fromRGB(92, 232, 255), Enum.Material.Neon)
+	elseif lvl == 8 then
+		-- Backpack Turbo Vac
+		addWeldedPart(Vector3.new(0.7, 0.7, 2.0), CFrame.new(0, -0.1, -0.95), Color3.fromRGB(48, 128, 225), Enum.Material.Metal)
+		addWeldedPart(Vector3.new(0.45, 0.45, 1.7), CFrame.new(0, -0.1, -2.45), Color3.fromRGB(72, 76, 84), Enum.Material.Metal)
+		addWeldedPart(Vector3.new(0.95, 0.95, 0.35), CFrame.new(0, -0.1, -3.35), Color3.fromRGB(92, 232, 255), Enum.Material.Neon)
 	else
-		-- Industrial Sand Vacuum
-		addWeldedPart(Vector3.new(0.8, 0.8, 2.2), CFrame.new(0, -0.1, -1.0), Color3.fromRGB(48, 128, 225), Enum.Material.Metal)
-		addWeldedPart(Vector3.new(0.45, 0.45, 1.8), CFrame.new(0, -0.1, -2.6), Color3.fromRGB(72, 76, 84), Enum.Material.Metal)
-		addWeldedPart(Vector3.new(0.95, 0.95, 0.35), CFrame.new(0, -0.1, -3.55), Color3.fromRGB(92, 232, 255), Enum.Material.Neon)
+		-- Industrial Dune Vacuum
+		addWeldedPart(Vector3.new(0.95, 0.95, 2.4), CFrame.new(0, -0.1, -1.1), Color3.fromRGB(245, 178, 48), Enum.Material.Metal)
+		addWeldedPart(Vector3.new(0.58, 0.58, 2.0), CFrame.new(0, -0.1, -2.9), Color3.fromRGB(54, 58, 66), Enum.Material.Metal)
+		addWeldedPart(Vector3.new(1.35, 1.35, 0.42), CFrame.new(0, -0.1, -4.0), Color3.fromRGB(115, 245, 255), Enum.Material.Neon)
+	end
+end
+
+local function updateCarryContainerVisual(player: Player)
+	local state = playerStates[player]
+	local char = player.Character
+	if not state or not char then
+		return
+	end
+	local existing = char:FindFirstChild("CarryContainerModel")
+	if existing then
+		existing:Destroy()
+	end
+
+	local lvl = state.upgrades.MaxCarry or 1
+	if lvl <= 1 then
+		return
+	end
+	local torso = (char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")) :: BasePart?
+	if not torso then
+		return
+	end
+
+	local model = Instance.new("Model")
+	model.Name = "CarryContainerModel"
+	model.Parent = char
+
+	local function weldPart(size: Vector3, offset: CFrame, color: Color3, mat: Enum.Material, shape: Enum.PartType?): Part
+		local p = Instance.new("Part")
+		p.Size = size
+		p.Color = color
+		p.Material = mat
+		if shape then
+			p.Shape = shape
+		end
+		p.CanCollide = false
+		p.CanQuery = false
+		p.Massless = true
+		p.CFrame = torso.CFrame * offset
+		p.Parent = model
+		local w = Instance.new("WeldConstraint")
+		w.Part0 = torso
+		w.Part1 = p
+		w.Parent = p
+		return p
+	end
+
+	local fillRatio = math.clamp(state.carriedGrains / math.max(1, getEffectiveMaxCarry(state)), 0, 1)
+
+	if lvl <= 3 then
+		-- Bucket on left hip
+		local bucketColor = if lvl == 2 then Color3.fromRGB(225, 86, 66) else Color3.fromRGB(172, 180, 190)
+		weldPart(Vector3.new(1.1, 1.2, 1.1), CFrame.new(-1.35, -0.5, 0), bucketColor, Enum.Material.Metal, Enum.PartType.Cylinder)
+		if fillRatio > 0 then
+			weldPart(Vector3.new(0.85, 0.25 + fillRatio * 0.7, 0.85), CFrame.new(-1.35, -0.45 + fillRatio * 0.35, 0), Color3.fromRGB(235, 200, 118), Enum.Material.Sand)
+		end
+	elseif lvl <= 5 then
+		-- Sand Sack(s) on back
+		weldPart(Vector3.new(1.2, 1.6, 0.9), CFrame.new(lvl == 5 and -0.55 or 0, 0, 1.0), Color3.fromRGB(186, 152, 102), Enum.Material.Fabric)
+		if lvl == 5 then
+			weldPart(Vector3.new(1.2, 1.6, 0.9), CFrame.new(0.55, 0, 1.0), Color3.fromRGB(174, 140, 92), Enum.Material.Fabric)
+		end
+	else
+		-- 5-Sack Roller Cart trailing behind player
+		local cartColor = if lvl == 6 then Color3.fromRGB(72, 78, 88) elseif lvl == 7 then Color3.fromRGB(58, 138, 224) else Color3.fromRGB(235, 178, 52)
+		weldPart(Vector3.new(3.6, 0.25, 4.4), CFrame.new(0, -1.7, 3.6), cartColor, Enum.Material.Metal)
+		weldPart(Vector3.new(0.25, 0.25, 2.8), CFrame.new(0, -1.2, 1.6), Color3.fromRGB(92, 96, 104), Enum.Material.Metal)
+		for _, wOff in ipairs({ Vector3.new(-1.8, -2.0, 2.2), Vector3.new(1.8, -2.0, 2.2), Vector3.new(-1.8, -2.0, 5.0), Vector3.new(1.8, -2.0, 5.0) }) do
+			weldPart(Vector3.new(0.4, 0.8, 0.8), CFrame.new(wOff), Color3.fromRGB(32, 32, 36), Enum.Material.Plastic, Enum.PartType.Cylinder)
+		end
+		local visibleSacks = math.ceil(fillRatio * 5)
+		for sIdx = 1, visibleSacks do
+			local zOff = 2.0 + (sIdx - 1) * 0.78
+			weldPart(Vector3.new(2.6, 0.75, 0.65), CFrame.new(0, -1.2, zOff), Color3.fromRGB(196, 162, 108), Enum.Material.Fabric)
+		end
 	end
 end
 
@@ -450,6 +548,8 @@ local function pushPlayerStats(player: Player)
 		maxRelicSlots = getMaxRelicSlots(state),
 		effectiveMaxCarry = getEffectiveMaxCarry(state),
 		effectiveScoopPower = getEffectiveScoopPower(state),
+		toolName = getUpgradeLabel(state, "GrainsPerScoop"),
+		containerName = getUpgradeLabel(state, "MaxCarry"),
 		heat = state.heat,
 		waterSips = state.waterSips,
 		maxWaterSips = getUpgradeValue(state, "WaterCanteen"),
@@ -831,9 +931,43 @@ local function buildShopStand(basecampFolder: Folder, standPos: Vector3)
 				sand = sandAmount,
 				tierId = tier.id,
 			})
+			updateCarryContainerVisual(player)
 			pushPlayerStats(player)
 		end
 	end)
+
+	-- Auto-Deposit Zone pad in front of Sahara Furnace
+	computedDepositPos = furnacePos + Vector3.new(0, 0, -6.5)
+	makePart({
+		name = "DepositZonePad",
+		size = Vector3.new(8, 0.25, 8),
+		position = computedDepositPos + Vector3.new(0, 0.14, 0),
+		color = Color3.fromRGB(255, 188, 56),
+		material = Enum.Material.Neon,
+		canCollide = false,
+		parent = furnaceFolder,
+	})
+	local depSign = makePart({
+		name = "DepositZoneSign",
+		size = Vector3.new(8, 1.6, 0.3),
+		position = computedDepositPos + Vector3.new(0, 5.2, -3.6),
+		color = Color3.fromRGB(36, 28, 20),
+		material = Enum.Material.Wood,
+		parent = furnaceFolder,
+	})
+	for _, face in ipairs({ Enum.NormalId.Front, Enum.NormalId.Back }) do
+		local gui = Instance.new("SurfaceGui")
+		gui.Face = face
+		gui.Parent = depSign
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.fromScale(1, 1)
+		lbl.BackgroundTransparency = 1
+		lbl.Font = Enum.Font.GothamBlack
+		lbl.Text = "AUTO-DEPOSIT ZONE (BUCKETS / SACKS / ROLLER)"
+		lbl.TextColor3 = Color3.fromRGB(255, 224, 110)
+		lbl.TextScaled = true
+		lbl.Parent = gui
+	end
 end
 
 local function createSandTile(gx: number, gz: number, wx: number, wz: number, height: number, isProtected: boolean, hpOverride: number?): TileData
@@ -1198,6 +1332,7 @@ function SaharaService.ApplySavedData(player: Player, data: { [string]: any })
 	state.coinRelicSlots = math.clamp(data.coinRelicSlots or 0, 0, 3)
 	updatePrestigeBadge(player)
 	updateEquippedTool(player)
+	updateCarryContainerVisual(player)
 	updateRelicCharmsVisual(player)
 	pushPlayerStats(player)
 end
@@ -1320,6 +1455,7 @@ function SaharaService.Init()
 			task.wait(0.2)
 			updatePrestigeBadge(player)
 			updateEquippedTool(player)
+			updateCarryContainerVisual(player)
 			updateUmbrellaVisual(player)
 			updateRelicCharmsVisual(player)
 			local st = playerStates[player]
@@ -1488,6 +1624,7 @@ function SaharaService.Init()
 			if target.golden then
 				state.coins += math.max(1, math.round(3 * SaharaService.GetCoinMultiplier(player)))
 			end
+			updateCarryContainerVisual(player)
 			pushPlayerStats(player)
 			pushSaharaProgress(nil)
 
@@ -1527,6 +1664,8 @@ function SaharaService.Init()
 		state.upgrades[key] = currentLevel + 1
 		if key == "GrainsPerScoop" then
 			updateEquippedTool(player)
+		elseif key == "MaxCarry" then
+			updateCarryContainerVisual(player)
 		end
 		pushPlayerStats(player)
 	end)
@@ -1552,6 +1691,7 @@ function SaharaService.Init()
 		state.prestige += 1
 		updatePrestigeBadge(player)
 		updateEquippedTool(player)
+		updateCarryContainerVisual(player)
 		pushPlayerStats(player)
 		remotes.SandstormVFX:FireClient(player)
 		remotes.NotifyToast:FireClient(player, string.format("SANDSTORM PRESTIGE [P%d]! Permanent %.1fx Cash!", state.prestige, SaharaService.GetCoinMultiplier(player)))
@@ -1662,6 +1802,34 @@ function SaharaService.Init()
 				local prevHeat = state.heat
 				local prevSips = state.waterSips
 				local prevShade = state.inShade
+
+				-- Auto-deposit into Furnace when standing in Deposit Zone with Bucket/Sack/Roller
+				local carryLvl = state.upgrades.MaxCarry or 1
+				if state.carriedGrains > 0 and carryLvl >= 2 then
+					local ddx = hrp.Position.X - computedDepositPos.X
+					local ddz = hrp.Position.Z - computedDepositPos.Z
+					if math.sqrt(ddx * ddx + ddz * ddz) <= DEPOSIT_ZONE_RADIUS then
+						local totalSand = state.carriedGrains
+						state.carriedGrains = 0
+						if carryLvl >= 6 then
+							local batches = math.min(5, totalSand)
+							local perBatch = math.floor(totalSand / batches)
+							local rem = totalSand % batches
+							for b = 1, batches do
+								local amt = perBatch + (if b <= rem then 1 else 0)
+								if amt > 0 then
+									table.insert(state.smeltQueue, { sand = amt, tierId = GlassConfig.GetTierForSand(amt).id })
+								end
+							end
+							remotes.NotifyToast:FireClient(player, string.format("Auto-deposited %d sand from Roller (%d sacks)!", totalSand, batches))
+						else
+							table.insert(state.smeltQueue, { sand = totalSand, tierId = GlassConfig.GetTierForSand(totalSand).id })
+							remotes.NotifyToast:FireClient(player, string.format("Auto-deposited %d sand into the Furnace!", totalSand))
+						end
+						updateCarryContainerVisual(player)
+						pushPlayerStats(player)
+					end
+				end
 
 				if state.hasUmbrella then
 					state.heat = 0

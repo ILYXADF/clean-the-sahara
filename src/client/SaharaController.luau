@@ -49,6 +49,8 @@ function SaharaController.Init()
 		maxRelicSlots = 1,
 		effectiveMaxCarry = 1,
 		effectiveScoopPower = 1,
+		toolName = "Bare Hands",
+		containerName = "Bare Hands",
 		totalGrains = 0,
 		upgrades = {
 			GrainsPerScoop = 1,
@@ -1146,6 +1148,43 @@ function SaharaController.Init()
 	scoopCooldownBar.BorderSizePixel = 0
 	scoopCooldownBar.Parent = scoopBtn
 
+	-- Bottom-center Dedicated Scoop Cooldown Bar
+	local cdHudFrame = Instance.new("Frame")
+	cdHudFrame.Name = "ScoopCooldownHud"
+	cdHudFrame.Size = UDim2.fromOffset(280, 34)
+	cdHudFrame.Position = UDim2.new(0.5, 0, 1, -22)
+	cdHudFrame.AnchorPoint = Vector2.new(0.5, 1)
+	cdHudFrame.BackgroundColor3 = Color3.fromRGB(24, 20, 16)
+	cdHudFrame.BackgroundTransparency = 0.15
+	cdHudFrame.Parent = screenGui
+	local cdHudCorner = Instance.new("UICorner")
+	cdHudCorner.CornerRadius = UDim.new(0, 10)
+	cdHudCorner.Parent = cdHudFrame
+	local cdHudStroke = Instance.new("UIStroke")
+	cdHudStroke.Color = Color3.fromRGB(240, 194, 96)
+	cdHudStroke.Thickness = 1.5
+	cdHudStroke.Parent = cdHudFrame
+
+	local cdHudFill = Instance.new("Frame")
+	cdHudFill.Size = UDim2.fromScale(1, 1)
+	cdHudFill.BackgroundColor3 = Color3.fromRGB(56, 214, 130)
+	cdHudFill.BackgroundTransparency = 0.35
+	cdHudFill.BorderSizePixel = 0
+	cdHudFill.Parent = cdHudFrame
+	local cdFillCorner = Instance.new("UICorner")
+	cdFillCorner.CornerRadius = UDim.new(0, 10)
+	cdFillCorner.Parent = cdHudFill
+
+	local cdHudLabel = Instance.new("TextLabel")
+	cdHudLabel.Size = UDim2.fromScale(1, 1)
+	cdHudLabel.BackgroundTransparency = 1
+	cdHudLabel.Font = Enum.Font.GothamBlack
+	cdHudLabel.Text = "SCOOP READY [E]"
+	cdHudLabel.TextColor3 = Color3.new(1, 1, 1)
+	cdHudLabel.TextScaled = true
+	cdHudLabel.ZIndex = 2
+	cdHudLabel.Parent = cdHudFrame
+
 	-- Bottom-right [F] WATER button
 	local waterBtn = Instance.new("TextButton")
 	waterBtn.Name = "WaterButton"
@@ -1302,11 +1341,13 @@ function SaharaController.Init()
 			local nxt = def.levels[lvl + 1]
 			local refs = upgradeRowRefs[key]
 			if nxt then
+				local curDisp = if cur.label then string.format("%s (%s)", cur.label, tostring(cur.value)) else tostring(cur.value)
+				local nxtDisp = if nxt.label then string.format("%s (%s)", nxt.label, tostring(nxt.value)) else tostring(nxt.value)
 				refs.info.Text = string.format(
-					"Lv.%d: %s → %s %s",
+					"Lv.%d: %s -> %s %s",
 					lvl,
-					tostring(cur.value),
-					tostring(nxt.value),
+					curDisp,
+					nxtDisp,
 					def.unit
 				)
 				refs.btn.Text = string.format("BUY (%d)", nxt.cost)
@@ -1450,11 +1491,11 @@ function SaharaController.Init()
 		end
 		local maxCarry = playerStats.effectiveMaxCarry
 		if playerStats.carriedGrains >= maxCarry then
-			holdingLabel.Text = string.format("HANDS FULL (%d / %d) — PUT IN FURNACE!", playerStats.carriedGrains, maxCarry)
+			holdingLabel.Text = string.format("%s FULL (%d / %d) — GO TO FURNACE!", string.upper(playerStats.containerName), playerStats.carriedGrains, maxCarry)
 			holdingLabel.TextColor3 = Color3.fromRGB(255, 118, 92)
 			scoopBtn.Text = "HANDS FULL!"
 		else
-			holdingLabel.Text = string.format("Sand: %d / %d grains", playerStats.carriedGrains, maxCarry)
+			holdingLabel.Text = string.format("%s: %d / %d grains", playerStats.containerName, playerStats.carriedGrains, maxCarry)
 			holdingLabel.TextColor3 = Color3.fromRGB(255, 220, 128)
 			scoopBtn.Text = "[E] SCOOP"
 		end
@@ -1808,6 +1849,8 @@ function SaharaController.Init()
 		playerStats.maxRelicSlots = payload.maxRelicSlots or 1
 		playerStats.effectiveMaxCarry = payload.effectiveMaxCarry or getStatValue("MaxCarry")
 		playerStats.effectiveScoopPower = payload.effectiveScoopPower or getStatValue("GrainsPerScoop")
+		playerStats.toolName = payload.toolName or playerStats.toolName
+		playerStats.containerName = payload.containerName or playerStats.containerName
 		playerStats.totalGrains = payload.totalGrains or 0
 		playerStats.upgrades = payload.upgrades or playerStats.upgrades
 		inSahara = payload.inSahara == true
@@ -1885,11 +1928,21 @@ function SaharaController.Init()
 
 		local now = os.clock()
 		local cooldown = getStatValue("ScoopCooldown")
-		local cdProgress = math.clamp((now - lastLocalScoop) / math.max(0.01, cooldown), 0, 1)
+		local elapsed = now - lastLocalScoop
+		local cdProgress = math.clamp(elapsed / math.max(0.01, cooldown), 0, 1)
 		scoopCooldownBar.Size = UDim2.new(cdProgress, 0, 0, 6)
 		scoopCooldownBar.BackgroundColor3 = if cdProgress >= 1
 			then Color3.fromRGB(56, 214, 130)
 			else Color3.fromRGB(235, 118, 66)
+
+		cdHudFill.Size = UDim2.fromScale(cdProgress, 1)
+		if cdProgress >= 1 then
+			cdHudFill.BackgroundColor3 = Color3.fromRGB(56, 214, 130)
+			cdHudLabel.Text = string.format("SCOOP READY [E] (%s)", playerStats.toolName)
+		else
+			cdHudFill.BackgroundColor3 = Color3.fromRGB(235, 128, 56)
+			cdHudLabel.Text = string.format("NEXT SCOOP: %.2fs", math.max(0, cooldown - elapsed))
+		end
 
 		if isHolding and hitPart and not shopModal.Visible and hitPart:GetAttribute("Protected") ~= true then
 			if playerStats.carriedGrains < playerStats.effectiveMaxCarry and now - lastLocalScoop >= cooldown then
