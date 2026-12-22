@@ -33,6 +33,7 @@ local REMOTE_NAMES = {
 	"GlobalEventUpdated",
 	"HudTickUpdated",
 	"ScoopVFX",
+	"Unstuck",
 }
 
 local Remotes = {}
@@ -67,6 +68,7 @@ export type RemoteMap = {
 	GlobalEventUpdated: RemoteEvent,
 	HudTickUpdated: RemoteEvent,
 	ScoopVFX: RemoteEvent,
+	Unstuck: RemoteEvent,
 }
 
 local cachedMap: RemoteMap? = nil

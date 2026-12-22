@@ -22,7 +22,7 @@ local LobbyConfig = {
 	DETECTION_INTERVAL = 0.2,
 	POST_LAUNCH_COOLDOWN = 2.0,
 
-	LOBBY_SPAWN_POS = Vector3.new(0, 5, 18),
+	LOBBY_SPAWN_POS = Vector3.new(0, 4.5, 18),
 	PREVIEW_SAHARA_POS = Vector3.new(10, 22, 776),
 
 	PADS = {

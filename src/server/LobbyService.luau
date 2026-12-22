@@ -295,10 +295,15 @@ local function buildWorld()
 		existingPlaceholder:Destroy()
 	end
 
-	-- Remove default Baseplate if present so our sandstone plaza is clean
+	-- Remove default Baseplate and any default Studio SpawnLocation (removes the classic Roblox spawn decal/pad)
 	local defaultBaseplate = Workspace:FindFirstChild("Baseplate")
 	if defaultBaseplate and defaultBaseplate:IsA("BasePart") then
 		defaultBaseplate:Destroy()
+	end
+	for _, child in ipairs(Workspace:GetChildren()) do
+		if child:IsA("SpawnLocation") then
+			child:Destroy()
+		end
 	end
 
 	local lobbyFolder = Instance.new("Folder")
@@ -360,19 +365,26 @@ local function buildWorld()
 		makePart({ name = "LobbyPalmLeafB_" .. tostring(pIdx), size = Vector3.new(4, 0.9, 11), position = pOff + Vector3.new(0, 14.2, 0), color = Color3.fromRGB(78, 182, 84), material = Enum.Material.Grass, parent = lobbyFolder })
 	end
 
-	-- SpawnLocation facing the Grand Plaza & 8 Expedition Rooms
+	-- Invisible, decal-free SpawnLocation flush with PlazaFloor (removes default Roblox spawn icon/rag)
 	local spawn = Instance.new("SpawnLocation")
 	spawn.Name = "LobbySpawn"
-	spawn.Size = Vector3.new(14, 1, 14)
-	spawn.Position = LobbyConfig.LOBBY_SPAWN_POS - Vector3.new(0, 3.5, 0)
+	spawn.Size = Vector3.new(12, 0.1, 12)
+	spawn.Position = Vector3.new(LobbyConfig.LOBBY_SPAWN_POS.X, 1.05, LobbyConfig.LOBBY_SPAWN_POS.Z)
 	spawn.Anchored = true
-	spawn.Color = Color3.fromRGB(168, 128, 82)
-	spawn.Material = Enum.Material.WoodPlanks
+	spawn.CanCollide = false
+	spawn.Transparency = 1
+	spawn.Neutral = true
+	spawn.Enabled = true
 	spawn.Duration = 0
+	for _, child in ipairs(spawn:GetChildren()) do
+		if child:IsA("Decal") then
+			child:Destroy()
+		end
+	end
 	spawn.Parent = lobbyFolder
 
-	-- Instant Deploy Portal right in front of Spawn for zero-friction solo entry
-	local quickPos = LobbyConfig.LOBBY_SPAWN_POS + Vector3.new(0, -3.3, -14)
+	-- Instant Deploy Portal flush on PlazaFloor right in front of Spawn for zero-friction solo entry
+	local quickPos = Vector3.new(LobbyConfig.LOBBY_SPAWN_POS.X, 1.25, LobbyConfig.LOBBY_SPAWN_POS.Z - 14)
 	local quickPad = makePart({
 		name = "QuickDeployPad",
 		size = Vector3.new(10, 0.5, 6),

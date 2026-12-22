@@ -1706,12 +1706,12 @@ local function buildSaharaWorld(yieldChunks: boolean?)
 		maxZ = pavCenterZ + 14,
 	})
 
-	computedSpawnPos = Vector3.new(SaharaConfig.BASECAMP_SPAWN_POS.X, shopBaseY + 6, SaharaConfig.BASECAMP_SPAWN_POS.Z)
+	computedSpawnPos = Vector3.new(SaharaConfig.BASECAMP_SPAWN_POS.X, shopBaseY + 3.8, SaharaConfig.BASECAMP_SPAWN_POS.Z)
 	makePart({
 		name = "BasecampSpawnPad",
-		size = Vector3.new(10, 0.3, 10),
-		position = Vector3.new(computedSpawnPos.X, shopBaseY + 0.15, computedSpawnPos.Z),
-		color = Color3.fromRGB(235, 198, 112),
+		size = Vector3.new(10, 0.2, 10),
+		position = Vector3.new(computedSpawnPos.X, shopBaseY + 0.1, computedSpawnPos.Z),
+		color = Color3.fromRGB(224, 189, 130),
 		material = Enum.Material.Sandstone,
 		parent = basecampFolder,
 	})
@@ -2004,9 +2004,31 @@ function SaharaService.Init()
 
 	buildSaharaWorld()
 
-	local function initPlayer(player: Player)
-		player.CharacterAdded:Connect(function(char: Model)
-			task.wait(0.2)
+	local lastUnstuckTime: { [Player]: number } = {}
+
+	local function safeTeleportCharacter(char: Model, targetPos: Vector3)
+		local hrp = char:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		if hum then
+			hum.Sit = false
+			hum.PlatformStand = false
+		end
+		if hrp then
+			hrp.AssemblyLinearVelocity = Vector3.zero
+			hrp.AssemblyAngularVelocity = Vector3.zero
+		end
+		char:PivotTo(CFrame.new(targetPos))
+	end
+
+	local function onCharacterSpawned(player: Player, char: Model)
+		local hrp = char:WaitForChild("HumanoidRootPart", 5)
+		if not hrp or not char.Parent then
+			return
+		end
+		task.defer(function()
+			if not char.Parent or player.Parent ~= Players then
+				return
+			end
 			updatePrestigeBadge(player)
 			updateEquippedTool(player)
 			updateCarryContainerVisual(player)
@@ -2017,8 +2039,14 @@ function SaharaService.Init()
 			updateWalkSpeed(player)
 			local st = playerStates[player]
 			if st and st.inSahara then
-				char:PivotTo(CFrame.new(computedSpawnPos))
+				safeTeleportCharacter(char, computedSpawnPos)
 			end
+		end)
+	end
+
+	local function initPlayer(player: Player)
+		player.CharacterAdded:Connect(function(char: Model)
+			onCharacterSpawned(player, char)
 		end)
 		if not playerStates[player] then
 			local autoEnter = false
@@ -2073,6 +2101,9 @@ function SaharaService.Init()
 				lastHudTickSig = "",
 			}
 		end
+		if player.Character then
+			task.spawn(onCharacterSpawned, player, player.Character)
+		end
 		task.defer(function()
 			pushPlayerStats(player)
 			pushSaharaProgress(player)
@@ -2118,6 +2149,7 @@ function SaharaService.Init()
 	end)
 	Players.PlayerRemoving:Connect(function(player: Player)
 		playerStates[player] = nil
+		lastUnstuckTime[player] = nil
 		task.defer(recomputeAllFriends)
 	end)
 
@@ -2272,7 +2304,7 @@ function SaharaService.Init()
 					if pState.inSahara then
 						local pChar = p.Character
 						if pChar then
-							pChar:PivotTo(CFrame.new(computedSpawnPos))
+							safeTeleportCharacter(pChar, computedSpawnPos)
 						end
 						local bonus = math.round(500 * SaharaService.GetCoinMultiplier(p))
 						pState.coins += bonus
@@ -2462,9 +2494,31 @@ function SaharaService.Init()
 		state.inSahara = false
 		local char = player.Character
 		if char then
-			char:PivotTo(CFrame.new(LobbyConfig.LOBBY_SPAWN_POS))
+			safeTeleportCharacter(char, LobbyConfig.LOBBY_SPAWN_POS)
 		end
 		pushPlayerStats(player)
+	end)
+
+	remotes.Unstuck.OnServerEvent:Connect(function(player: Player)
+		local now = os.clock()
+		local last = lastUnstuckTime[player] or 0
+		local rem = 5 - (now - last)
+		if rem > 0 then
+			remotes.NotifyToast:FireClient(player, string.format("Unstuck ready in %.1fs...", rem))
+			return
+		end
+		local char = player.Character
+		if not char then
+			return
+		end
+		lastUnstuckTime[player] = now
+		local state = playerStates[player]
+		if state and state.inSahara then
+			safeTeleportCharacter(char, computedSpawnPos)
+			remotes.NotifyToast:FireClient(player, "Unstuck! Returned safely to Basecamp.")
+		else
+			safeTeleportCharacter(char, LobbyConfig.LOBBY_SPAWN_POS)
+		end
 	end)
 
 	remotes.EquipRelic.OnServerEvent:Connect(function(player: Player, relicId: any)
@@ -2614,7 +2668,7 @@ function SaharaService.Init()
 							state.carriedGrains = 0
 							updateCarryContainerVisual(player)
 							updateWalkSpeed(player)
-							char:PivotTo(CFrame.new(computedSpawnPos))
+							safeTeleportCharacter(char, computedSpawnPos)
 							pushPlayerStats(player)
 							if droppedAmount > 0 then
 								local ownerId = player.UserId
