@@ -13,7 +13,7 @@ export type UpgradeDefinition = {
 }
 
 local UpgradeConfig = {
-	ORDER = { "GrainsPerScoop", "ScoopRadius", "ScoopCooldown" },
+	ORDER = { "GrainsPerScoop", "MaxCarry", "ScoopRadius", "ScoopCooldown" },
 
 	STATS = {
 		GrainsPerScoop = {
@@ -28,6 +28,19 @@ local UpgradeConfig = {
 				{ value = 50, cost = 280 },
 				{ value = 120, cost = 700 },
 				{ value = 300, cost = 1800 },
+			},
+		},
+		MaxCarry = {
+			key = "MaxCarry",
+			title = "Carry Capacity",
+			unit = "grains",
+			levels = {
+				{ value = 1, cost = 0 },
+				{ value = 5, cost = 5 },
+				{ value = 15, cost = 25 },
+				{ value = 40, cost = 80 },
+				{ value = 100, cost = 240 },
+				{ value = 250, cost = 650 },
 			},
 		},
 		ScoopRadius = {
