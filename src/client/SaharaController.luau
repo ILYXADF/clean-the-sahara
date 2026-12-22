@@ -24,9 +24,11 @@ function SaharaController.Init()
 	local lastLocalScoop = 0
 	local playerStats = {
 		coins = 0,
+		carriedGrains = 0,
 		totalGrains = 0,
 		upgrades = {
 			GrainsPerScoop = 1,
+			MaxCarry = 1,
 			ScoopRadius = 1,
 			ScoopCooldown = 1,
 		},
@@ -50,7 +52,7 @@ function SaharaController.Init()
 	-- Top-center Progress & Stats HUD
 	local hudFrame = Instance.new("Frame")
 	hudFrame.Name = "HudFrame"
-	hudFrame.Size = UDim2.fromOffset(380, 82)
+	hudFrame.Size = UDim2.fromOffset(400, 108)
 	hudFrame.Position = UDim2.new(0.5, 0, 0, 14)
 	hudFrame.AnchorPoint = Vector2.new(0.5, 0)
 	hudFrame.BackgroundColor3 = Color3.fromRGB(26, 22, 18)
@@ -116,6 +118,16 @@ function SaharaController.Init()
 	powerLabel.TextXAlignment = Enum.TextXAlignment.Right
 	powerLabel.TextScaled = true
 	powerLabel.Parent = hudFrame
+
+	local holdingLabel = Instance.new("TextLabel")
+	holdingLabel.Size = UDim2.new(1, -24, 0, 22)
+	holdingLabel.Position = UDim2.fromOffset(12, 78)
+	holdingLabel.BackgroundTransparency = 1
+	holdingLabel.Font = Enum.Font.GothamBlack
+	holdingLabel.Text = "Holding: 0 / 1 grains"
+	holdingLabel.TextColor3 = Color3.fromRGB(255, 220, 128)
+	holdingLabel.TextScaled = true
+	holdingLabel.Parent = hudFrame
 
 	-- Top-left ESC Return hint pill (also clickable on mobile)
 	local escHintBtn = Instance.new("TextButton")
@@ -192,7 +204,7 @@ function SaharaController.Init()
 	-- Shop Stand Upgrades Modal
 	local shopModal = Instance.new("Frame")
 	shopModal.Name = "ShopModal"
-	shopModal.Size = UDim2.fromOffset(420, 340)
+	shopModal.Size = UDim2.fromOffset(420, 424)
 	shopModal.Position = UDim2.fromScale(0.5, 0.5)
 	shopModal.AnchorPoint = Vector2.new(0.5, 0.5)
 	shopModal.BackgroundColor3 = Color3.fromRGB(26, 22, 18)
@@ -426,6 +438,16 @@ function SaharaController.Init()
 	local function refreshHudUI()
 		coinsLabel.Text = string.format("Sand Coins: %d", playerStats.coins)
 		powerLabel.Text = string.format("Power: %d grain/dig", getStatValue("GrainsPerScoop"))
+		local maxCarry = getStatValue("MaxCarry")
+		if playerStats.carriedGrains >= maxCarry then
+			holdingLabel.Text = string.format("HANDS FULL (%d / %d) — DROP OFF AT SHOP!", playerStats.carriedGrains, maxCarry)
+			holdingLabel.TextColor3 = Color3.fromRGB(255, 118, 92)
+			scoopBtn.Text = "HANDS FULL!"
+		else
+			holdingLabel.Text = string.format("Holding: %d / %d grains", playerStats.carriedGrains, maxCarry)
+			holdingLabel.TextColor3 = Color3.fromRGB(255, 220, 128)
+			scoopBtn.Text = "[E] SCOOP"
+		end
 		if shopModal.Visible then
 			refreshShopUI()
 		end
@@ -609,6 +631,7 @@ function SaharaController.Init()
 
 	remotes.PlayerStatsUpdated.OnClientEvent:Connect(function(payload: { [string]: any })
 		playerStats.coins = payload.coins or 0
+		playerStats.carriedGrains = payload.carriedGrains or 0
 		playerStats.totalGrains = payload.totalGrains or 0
 		playerStats.upgrades = payload.upgrades or playerStats.upgrades
 		inSahara = payload.inSahara == true
@@ -655,7 +678,7 @@ function SaharaController.Init()
 			else Color3.fromRGB(235, 118, 66)
 
 		if isHolding and hitPart and not shopModal.Visible and hitPart:GetAttribute("Protected") ~= true then
-			if now - lastLocalScoop >= cooldown then
+			if playerStats.carriedGrains < getStatValue("MaxCarry") and now - lastLocalScoop >= cooldown then
 				local tileId = hitPart:GetAttribute("TileId")
 				if typeof(tileId) == "number" then
 					lastLocalScoop = now

@@ -22,6 +22,7 @@ type TileData = {
 
 type PlayerState = {
 	coins: number,
+	carriedGrains: number,
 	totalGrains: number,
 	inSahara: boolean,
 	lastScoop: number,
@@ -37,6 +38,7 @@ local totalWorldGrains = 0
 local clearedWorldGrains = 0
 local computedSpawnPos = SaharaConfig.BASECAMP_SPAWN_POS
 local computedShopPos = SaharaConfig.SHOP_STAND_POS
+local computedDepositPos = SaharaConfig.SHOP_STAND_POS + Vector3.new(-7, 0, 0)
 
 local function makePart(props: {
 	name: string,
@@ -75,6 +77,7 @@ local function pushPlayerStats(player: Player)
 	end
 	remotes.PlayerStatsUpdated:FireClient(player, {
 		coins = state.coins,
+		carriedGrains = state.carriedGrains,
 		totalGrains = state.totalGrains,
 		inSahara = state.inSahara,
 		upgrades = state.upgrades,
@@ -207,12 +210,52 @@ local function buildShopStand(basecampFolder: Folder, standPos: Vector3)
 	prompt.RequiresLineOfSight = false
 	prompt.Parent = counter
 
+	local function depositCarriedGrains(player: Player, state: PlayerState)
+		if state.carriedGrains > 0 then
+			state.coins += state.carriedGrains
+			state.carriedGrains = 0
+			pushPlayerStats(player)
+		end
+	end
+
 	prompt.Triggered:Connect(function(player: Player)
 		local state = playerStates[player]
 		if state and state.inSahara then
+			depositCarriedGrains(player, state)
 			remotes.OpenShop:FireClient(player)
 		end
 	end)
+
+	-- Sand Drop-Off Bin right beside the Shop Stand
+	computedDepositPos = standPos + Vector3.new(-7, 0, 0)
+	local bin = makePart({
+		name = "DepositBin",
+		size = Vector3.new(6, 2.2, 6),
+		position = computedDepositPos + Vector3.new(0, 1.1, 0),
+		color = Color3.fromRGB(255, 198, 62),
+		material = Enum.Material.Neon,
+		parent = standFolder,
+	})
+	local binLight = Instance.new("PointLight")
+	binLight.Color = Color3.fromRGB(255, 212, 95)
+	binLight.Brightness = 2
+	binLight.Range = 18
+	binLight.Parent = bin
+
+	local binBillboard = Instance.new("BillboardGui")
+	binBillboard.Size = UDim2.fromOffset(210, 52)
+	binBillboard.StudsOffset = Vector3.new(0, 4, 0)
+	binBillboard.MaxDistance = 60
+	binBillboard.Parent = bin
+	local binLabel = Instance.new("TextLabel")
+	binLabel.Size = UDim2.fromScale(1, 1)
+	binLabel.BackgroundColor3 = Color3.fromRGB(24, 20, 16)
+	binLabel.BackgroundTransparency = 0.2
+	binLabel.Font = Enum.Font.GothamBlack
+	binLabel.Text = "SAND DROP-OFF (WALK HERE TO SELL)"
+	binLabel.TextColor3 = Color3.fromRGB(255, 224, 128)
+	binLabel.TextScaled = true
+	binLabel.Parent = binBillboard
 end
 
 local function buildSaharaWorld()
@@ -385,11 +428,13 @@ function SaharaService.Init()
 		if not playerStates[player] then
 			playerStates[player] = {
 				coins = 0,
+				carriedGrains = 0,
 				totalGrains = 0,
 				inSahara = false,
 				lastScoop = 0,
 				upgrades = {
 					GrainsPerScoop = 1,
+					MaxCarry = 1,
 					ScoopRadius = 1,
 					ScoopCooldown = 1,
 				},
@@ -455,11 +500,17 @@ function SaharaService.Init()
 			end
 		end
 
+		local maxCarry = getUpgradeValue(state, "MaxCarry")
+		local remainingSpace = maxCarry - state.carriedGrains
+		if remainingSpace <= 0 then
+			return
+		end
+
 		state.lastScoop = now
 		local power = getUpgradeValue(state, "GrainsPerScoop")
-		local totalTaken = applyDamageToTile(target, power)
+		local totalTaken = applyDamageToTile(target, math.min(power, remainingSpace))
 
-		if radius > 0 then
+		if radius > 0 and totalTaken < remainingSpace then
 			local targetX = target.pos.X
 			local targetZ = target.pos.Z
 			local rSq = radius * radius
@@ -474,12 +525,16 @@ function SaharaService.Init()
 				end
 			end
 			for _, other in ipairs(neighbors) do
-				totalTaken += applyDamageToTile(other, power)
+				local left = remainingSpace - totalTaken
+				if left <= 0 then
+					break
+				end
+				totalTaken += applyDamageToTile(other, math.min(power, left))
 			end
 		end
 
 		if totalTaken > 0 then
-			state.coins += totalTaken
+			state.carriedGrains += totalTaken
 			state.totalGrains += totalTaken
 			pushPlayerStats(player)
 			pushSaharaProgress(nil)
@@ -518,6 +573,24 @@ function SaharaService.Init()
 			char:PivotTo(CFrame.new(LobbyConfig.LOBBY_SPAWN_POS))
 		end
 		pushPlayerStats(player)
+	end)
+
+	-- Auto-deposit carried grains when walking near the Sand Drop-Off Bin
+	task.spawn(function()
+		while true do
+			task.wait(0.25)
+			for player, state in pairs(playerStates) do
+				if state.inSahara and state.carriedGrains > 0 then
+					local char = player.Character
+					local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+					if hrp and (hrp.Position - computedDepositPos).Magnitude <= 10 then
+						state.coins += state.carriedGrains
+						state.carriedGrains = 0
+						pushPlayerStats(player)
+					end
+				end
+			end
+		end
 	end)
 end
 
