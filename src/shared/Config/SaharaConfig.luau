@@ -1,29 +1,30 @@
 --!strict
 
-local CENTER_POS = Vector3.new(0, 0, 460)
+local CENTER_POS = Vector3.new(0, 0, 620)
 
 local SaharaConfig = {
 	CENTER_POS = CENTER_POS,
-	GRID_X = 84,
-	GRID_Z = 84,
-	TILE_SIZE = 4, -- 336 x 336 studs at 4-stud native Terrain voxel resolution
+	GRID_X = 112,
+	GRID_Z = 112,
+	TILE_SIZE = 4, -- 448 x 448 studs at 4-stud native Terrain voxel resolution
 
-	MIN_DUNE_HEIGHT = 3.75,
-	MAX_DUNE_HEIGHT = 27,
-	GRAINS_PER_STUD = 30,
+	MIN_DUNE_HEIGHT = 4.5,
+	MAX_DUNE_HEIGHT = 32,
+	GRAINS_PER_STUD = 35,
 
-	BASECAMP_SPAWN_POS = Vector3.new(10, 5, CENTER_POS.Z + 104),
-	SHOP_STAND_POS = Vector3.new(12, 0, CENTER_POS.Z + 116),
-	SHOP_PROTECT_RADIUS = 42,
+	BASECAMP_SPAWN_POS = Vector3.new(10, 0, CENTER_POS.Z + 156),
+	SHOP_STAND_POS = Vector3.new(12, 0, CENTER_POS.Z + 168),
+	SHOP_PROTECT_RADIUS = 56,
 	PLAYER_REACH_STUDS = 10,
 
 	PRESTIGE_BASE_COST = 1500,
 	PRESTIGE_COST_SCALE = 2.5,
 	PRESTIGE_BONUS_PER_LEVEL = 0.5,
 
-	HEAT_GAIN_PER_SEC = 6.5,
+	HEAT_GAIN_PER_SEC = 2.15,
 	HEAT_COOL_PER_SEC = 24.0,
 	WATER_COOL_AMOUNT = 45,
+	VEHICLE_HEAT_MULT = 0.25,
 }
 
 function SaharaConfig.GetPrestigeCost(currentPrestige: number): number
