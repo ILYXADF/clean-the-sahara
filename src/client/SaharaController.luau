@@ -10,6 +10,7 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local SaharaConfig = require(Shared:WaitForChild("Config"):WaitForChild("SaharaConfig"))
 local UpgradeConfig = require(Shared:WaitForChild("Config"):WaitForChild("UpgradeConfig"))
+local GlassConfig = require(Shared:WaitForChild("Config"):WaitForChild("GlassConfig"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 
 local SaharaController = {}
@@ -25,9 +26,12 @@ function SaharaController.Init()
 	local playerStats = {
 		coins = 0,
 		carriedGrains = 0,
-		carriedGlass = 0,
-		furnaceSand = 0,
-		furnaceGlass = 0,
+		carriedPanels = {} :: { any },
+		conveyorPanels = {} :: { any },
+		smeltQueueCount = 0,
+		activeSmelt = nil :: { tierId: string, remaining: number, duration: number }?,
+		conveyorFull = false,
+		robuxSmeltMult = 1,
 		totalGrains = 0,
 		upgrades = {
 			GrainsPerScoop = 1,
@@ -477,9 +481,63 @@ function SaharaController.Init()
 		end
 	end
 
+	local function renderConveyorPanels()
+		local saharaMap = Workspace:FindFirstChild("SaharaMap")
+		local basecamp = if saharaMap then saharaMap:FindFirstChild("Basecamp") else nil
+		local stand = if basecamp then basecamp:FindFirstChild("ShopStand") else nil
+		local conveyor = if stand then stand:FindFirstChild("ConveyorBelt") else nil
+		if not conveyor then
+			return
+		end
+
+		local visuals = conveyor:FindFirstChild("ClientPanelVisuals") :: Folder?
+		if not visuals then
+			local newFolder = Instance.new("Folder")
+			newFolder.Name = "ClientPanelVisuals"
+			newFolder.Parent = conveyor
+			visuals = newFolder
+		end
+		(visuals :: Folder):ClearAllChildren()
+
+		for i, panel in ipairs(playerStats.conveyorPanels) do
+			local slot = conveyor:FindFirstChild("ConveyorSlot_" .. tostring(i)) :: BasePart?
+			if not slot then
+				continue
+			end
+			local tier = GlassConfig.GetTierById(panel.tierId or "Shard")
+			local part = Instance.new("Part")
+			part.Name = "Panel_" .. tostring(i)
+			part.Size = tier.size
+			part.Position = slot.Position + Vector3.new(0, tier.size.Y * 0.5 + 0.1, 0)
+			part.Color = tier.color
+			part.Material = Enum.Material.Glass
+			part.Transparency = 0.25
+			part.Anchored = true
+			part.CanCollide = false
+			part.CanQuery = false
+			part.Parent = visuals
+
+			local bb = Instance.new("BillboardGui")
+			bb.Size = UDim2.fromOffset(120, 38)
+			bb.StudsOffset = Vector3.new(0, 1.5, 0)
+			bb.MaxDistance = 40
+			bb.Parent = part
+
+			local lbl = Instance.new("TextLabel")
+			lbl.Size = UDim2.fromScale(1, 1)
+			lbl.BackgroundColor3 = Color3.fromRGB(20, 18, 16)
+			lbl.BackgroundTransparency = 0.25
+			lbl.Font = Enum.Font.GothamBold
+			lbl.Text = string.format("%s (%d)\n%dc", tier.name, panel.sand or 1, panel.value or 1)
+			lbl.TextColor3 = Color3.fromRGB(165, 245, 255)
+			lbl.TextScaled = true
+			lbl.Parent = bb
+		end
+	end
+
 	local function refreshHudUI()
 		coinsLabel.Text = string.format("Coins: %d", playerStats.coins)
-		glassLabel.Text = string.format("Glass: %d", playerStats.carriedGlass)
+		glassLabel.Text = string.format("Panels: %d", #playerStats.carriedPanels)
 		powerLabel.Text = string.format("Power: %d/dig", getStatValue("GrainsPerScoop"))
 		local maxCarry = getStatValue("MaxCarry")
 		if playerStats.carriedGrains >= maxCarry then
@@ -491,19 +549,31 @@ function SaharaController.Init()
 			holdingLabel.TextColor3 = Color3.fromRGB(255, 220, 128)
 			scoopBtn.Text = "[E] SCOOP"
 		end
-		if playerStats.furnaceGlass > 0 and playerStats.furnaceSand > 0 then
-			furnaceStatusLabel.Text = string.format("Furnace: %d Glass Ready [E] | Smelting %d", playerStats.furnaceGlass, playerStats.furnaceSand)
-			furnaceStatusLabel.TextColor3 = Color3.fromRGB(115, 232, 255)
-		elseif playerStats.furnaceGlass > 0 then
-			furnaceStatusLabel.Text = string.format("Furnace: %d Glass Ready! Collect [E]", playerStats.furnaceGlass)
-			furnaceStatusLabel.TextColor3 = Color3.fromRGB(115, 232, 255)
-		elseif playerStats.furnaceSand > 0 then
-			furnaceStatusLabel.Text = string.format("Furnace: Smelting %d sand...", playerStats.furnaceSand)
+
+		local convCount = #playerStats.conveyorPanels
+		if playerStats.conveyorFull then
+			furnaceStatusLabel.Text = string.format("CONVEYOR FULL (%d/%d) — COLLECT GLASS [E]!", convCount, GlassConfig.MAX_CONVEYOR_PANELS)
+			furnaceStatusLabel.TextColor3 = Color3.fromRGB(255, 98, 92)
+		elseif playerStats.activeSmelt then
+			local tier = GlassConfig.GetTierById(playerStats.activeSmelt.tierId)
+			furnaceStatusLabel.Text = string.format(
+				"Melting %s: %.1fs | Queue: %d | Belt: %d/%d",
+				tier.name,
+				playerStats.activeSmelt.remaining,
+				playerStats.smeltQueueCount,
+				convCount,
+				GlassConfig.MAX_CONVEYOR_PANELS
+			)
 			furnaceStatusLabel.TextColor3 = Color3.fromRGB(255, 178, 96)
+		elseif convCount > 0 then
+			furnaceStatusLabel.Text = string.format("Belt: %d/%d Panels Ready [E] | Queue: %d", convCount, GlassConfig.MAX_CONVEYOR_PANELS, playerStats.smeltQueueCount)
+			furnaceStatusLabel.TextColor3 = Color3.fromRGB(115, 232, 255)
 		else
-			furnaceStatusLabel.Text = "Furnace: Idle (Load sand with [E])"
+			furnaceStatusLabel.Text = "Furnace: Idle (Deposit sand with [E])"
 			furnaceStatusLabel.TextColor3 = Color3.fromRGB(190, 178, 158)
 		end
+
+		renderConveyorPanels()
 		if shopModal.Visible then
 			refreshShopUI()
 		end
@@ -688,9 +758,12 @@ function SaharaController.Init()
 	remotes.PlayerStatsUpdated.OnClientEvent:Connect(function(payload: { [string]: any })
 		playerStats.coins = payload.coins or 0
 		playerStats.carriedGrains = payload.carriedGrains or 0
-		playerStats.carriedGlass = payload.carriedGlass or 0
-		playerStats.furnaceSand = payload.furnaceSand or 0
-		playerStats.furnaceGlass = payload.furnaceGlass or 0
+		playerStats.carriedPanels = payload.carriedPanels or {}
+		playerStats.conveyorPanels = payload.conveyorPanels or {}
+		playerStats.smeltQueueCount = payload.smeltQueueCount or 0
+		playerStats.activeSmelt = payload.activeSmelt
+		playerStats.conveyorFull = payload.conveyorFull == true
+		playerStats.robuxSmeltMult = payload.robuxSmeltMult or 1
 		playerStats.totalGrains = payload.totalGrains or 0
 		playerStats.upgrades = payload.upgrades or playerStats.upgrades
 		inSahara = payload.inSahara == true
