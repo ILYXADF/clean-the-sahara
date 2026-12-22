@@ -27,11 +27,8 @@ type PadRuntime = {
 local LobbyService = {}
 
 local pads: { PadRuntime } = {}
-local remotes: {
-	StartExpedition: RemoteEvent,
-	PadStateChanged: RemoteEvent,
-	LaunchTransition: RemoteEvent,
-}
+local remotes: Remotes.RemoteMap
+local saharaServiceRef: any = nil
 local lastBroadcastSignature = ""
 
 local function makePart(props: {
@@ -356,84 +353,6 @@ local function buildWorld()
 	for _, padDef in ipairs(LobbyConfig.PADS) do
 		table.insert(pads, buildPadVisuals(padDef, lobbyFolder))
 	end
-
-	-- Build Sahara Placeholder platform for Studio / SAHARA_PLACE_ID == 0 testing
-	local placeholderFolder = Instance.new("Folder")
-	placeholderFolder.Name = "SaharaPlaceholder"
-	placeholderFolder.Parent = Workspace
-
-	local pPos = LobbyConfig.PREVIEW_SAHARA_POS
-	makePart({
-		name = "SaharaSandPlatform",
-		size = Vector3.new(100, 2, 100),
-		position = pPos - Vector3.new(0, 4, 0),
-		color = Color3.fromRGB(238, 206, 120),
-		material = Enum.Material.Sand,
-		parent = placeholderFolder,
-	})
-
-	local signPart = makePart({
-		name = "ComingNextSign",
-		size = Vector3.new(26, 5, 1),
-		position = pPos + Vector3.new(0, 6, -24),
-		color = Color3.fromRGB(48, 40, 32),
-		material = Enum.Material.Wood,
-		parent = placeholderFolder,
-	})
-	local signGui = Instance.new("SurfaceGui")
-	signGui.Face = Enum.NormalId.Front
-	signGui.Parent = signPart
-	local signLabel = Instance.new("TextLabel")
-	signLabel.Size = UDim2.fromScale(1, 1)
-	signLabel.BackgroundTransparency = 1
-	signLabel.Font = Enum.Font.GothamBlack
-	signLabel.Text = "SAHARA MAP (COMING NEXT)"
-	signLabel.TextColor3 = Color3.fromRGB(255, 232, 145)
-	signLabel.TextScaled = true
-	signLabel.Parent = signGui
-
-	-- Return to Lobby pad
-	local returnPad = makePart({
-		name = "ReturnToLobbyPad",
-		size = Vector3.new(10, 0.6, 10),
-		position = pPos + Vector3.new(0, -2.7, 18),
-		color = Color3.fromRGB(70, 220, 140),
-		material = Enum.Material.Neon,
-		parent = placeholderFolder,
-	})
-	local returnBillboard = Instance.new("BillboardGui")
-	returnBillboard.Size = UDim2.fromOffset(180, 50)
-	returnBillboard.StudsOffset = Vector3.new(0, 4, 0)
-	returnBillboard.MaxDistance = 60
-	returnBillboard.Parent = returnPad
-	local returnLabel = Instance.new("TextLabel")
-	returnLabel.Size = UDim2.fromScale(1, 1)
-	returnLabel.BackgroundColor3 = Color3.fromRGB(20, 28, 22)
-	returnLabel.BackgroundTransparency = 0.2
-	returnLabel.Font = Enum.Font.GothamBold
-	returnLabel.Text = "RETURN TO LOBBY"
-	returnLabel.TextColor3 = Color3.new(1, 1, 1)
-	returnLabel.TextScaled = true
-	returnLabel.Parent = returnBillboard
-
-	local returnCooldown: { [Player]: number } = {}
-	returnPad.Touched:Connect(function(hit: BasePart)
-		local character = hit.Parent
-		if not character then
-			return
-		end
-		local player = Players:GetPlayerFromCharacter(character)
-		if not player then
-			return
-		end
-		local now = os.clock()
-		if returnCooldown[player] and now - returnCooldown[player] < 1.5 then
-			return
-		end
-		returnCooldown[player] = now
-		local model = character :: Model
-		model:PivotTo(CFrame.new(LobbyConfig.LOBBY_SPAWN_POS))
-	end)
 end
 
 local function buildSnapshot(): ({ any }, string)
@@ -529,6 +448,9 @@ local function launchPad(pad: PadRuntime)
 						local offset = Vector3.new(math.cos(angle) * 4, 0, math.sin(angle) * 4)
 						char:PivotTo(CFrame.new(LobbyConfig.PREVIEW_SAHARA_POS + offset))
 					end
+					if saharaServiceRef then
+						saharaServiceRef.SetPlayerInSahara(p, true)
+					end
 					remotes.LaunchTransition:FireClient(p, {
 						phase = "arrived",
 					})
@@ -594,7 +516,8 @@ local function updatePads(dt: number)
 	broadcastIfChanged(false)
 end
 
-function LobbyService.Init()
+function LobbyService.Init(saharaService: any?)
+	saharaServiceRef = saharaService
 	remotes = Remotes.Get()
 	buildWorld()
 

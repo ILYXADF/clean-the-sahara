@@ -7,15 +7,29 @@ local REMOTE_NAMES = {
 	"StartExpedition",
 	"PadStateChanged",
 	"LaunchTransition",
+	"ScoopSand",
+	"BuyUpgrade",
+	"ReturnToLobby",
+	"PlayerStatsUpdated",
+	"SaharaProgressUpdated",
+	"OpenShop",
 }
 
 local Remotes = {}
 
-function Remotes.Get(): {
+export type RemoteMap = {
 	StartExpedition: RemoteEvent,
 	PadStateChanged: RemoteEvent,
 	LaunchTransition: RemoteEvent,
+	ScoopSand: RemoteEvent,
+	BuyUpgrade: RemoteEvent,
+	ReturnToLobby: RemoteEvent,
+	PlayerStatsUpdated: RemoteEvent,
+	SaharaProgressUpdated: RemoteEvent,
+	OpenShop: RemoteEvent,
 }
+
+function Remotes.Get(): RemoteMap
 	local folder = ReplicatedStorage:FindFirstChild("Remotes")
 	if RunService:IsServer() then
 		if not folder then
@@ -43,6 +57,12 @@ function Remotes.Get(): {
 		StartExpedition = resolved:WaitForChild("StartExpedition") :: RemoteEvent,
 		PadStateChanged = resolved:WaitForChild("PadStateChanged") :: RemoteEvent,
 		LaunchTransition = resolved:WaitForChild("LaunchTransition") :: RemoteEvent,
+		ScoopSand = resolved:WaitForChild("ScoopSand") :: RemoteEvent,
+		BuyUpgrade = resolved:WaitForChild("BuyUpgrade") :: RemoteEvent,
+		ReturnToLobby = resolved:WaitForChild("ReturnToLobby") :: RemoteEvent,
+		PlayerStatsUpdated = resolved:WaitForChild("PlayerStatsUpdated") :: RemoteEvent,
+		SaharaProgressUpdated = resolved:WaitForChild("SaharaProgressUpdated") :: RemoteEvent,
+		OpenShop = resolved:WaitForChild("OpenShop") :: RemoteEvent,
 	}
 end
 
