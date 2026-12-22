@@ -21,4 +21,23 @@ Grab a tiny broom, sweep away the Sahara Desert tile-by-tile, uncover absurd bur
 | P2 | **Sand Flamethrower** | Prestige 2 + $2,500 | Melts sand into glass for bonus cash |
 | P3 | **Orbital Mini-Laser** | Prestige 3 + $10,000 | Sky beam clears huge patches |
 
+## Local Setup (Rokit + Rojo)
+1. **Install Rokit** (Windows PowerShell):
+   ```powershell
+   Invoke-RestMethod https://raw.githubusercontent.com/rojo-rbx/rokit/main/scripts/install.ps1 | Invoke-Expression
+   ```
+   *(Restart PowerShell after installing so `%USERPROFILE%\.rokit\bin` is loaded in `PATH`.)*
+2. **Install tools & start Rojo** inside the repo:
+   ```powershell
+   rokit install
+   rojo serve
+   ```
+3. **Connect Roblox Studio:** **Plugins → Rojo → Connect** (`localhost:34872`).
+4. **VS Code:** With the **Rojo - Roblox Studio Sync** (`evaera.vscode-rojo`) extension installed, open this folder in VS Code to manage Rojo from the status bar (avoid running two `rojo serve` instances on port `34872` at the same time).
 
+## Build Schedule (Dec 22 – Dec 28, 2026)
+- **Day 1 (Dec 22):** Graybox Core Loop — Rojo setup, `40×40` tiled desert, Tiny Broom sweeping, coins, first upgrade.
+- **Day 2 (Dec 23):** Progression & Prestige — Full Tool Shop, Sandstorm Prestige loop, DataStore saving.
+- **Day 3 (Dec 24):** Relics, Friends & Leaderboards — Buried Relics + Relic Index UI, Server `% Cleaned` + Sandstorm refill, Friend Bonus, 3D Leaderboards.
+- **Day 4 (Dec 25):** Juice & Mobile — Sand particles, SFX, stylized basecamp/desert, mobile touch controls & FPS check.
+- **Day 5–6 (Dec 26–27):** Playtest & Polish — Bug fixes, balance tuning, icon/thumbnails, 16+ / Trusted Friends Playtest, short vertical clips.
